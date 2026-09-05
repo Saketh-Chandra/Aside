@@ -145,17 +145,35 @@ architecture.
 
 ------------------------------------------------------------------------
 
-## Open decisions
+## ADR-008 --- Rust-owned Appearance lifecycle
+
+Status: Accepted
+
+Standalone record: [`../adr/0008-rust-owned-appearance-lifecycle.md`](../adr/0008-rust-owned-appearance-lifecycle.md)
+
+### Decision
+
+Rust is the authority for each Appearance (`Idle | Presenting | Cancelling`) and the native overlay. React/Three.js own presentation, validate event payloads with Zod, and report terminal outcomes through typed commands keyed by Appearance ID.
+
+### Reason
+
+Tray dismissal and hidden-window recovery must keep working when frontend loading or rendering fails or completes late.
+
+### Consequence
+
+Start is ignored outside `Idle`. “Send away” immediately cancels. Phase 1 Appearances are ambient and click-through. Zustand holds serializable UI state only; Three.js objects stay outside the store.
+
+------------------------------------------------------------------------
 
 ### O-001 --- Keep WebView alive vs recreate
 
-Needs measurement.
+Needs more measurement (macOS, first-frame latency, GPU process).
 
 Compare:
 
-A. hidden reusable renderer/WebView B. destroy/recreate after encounters
+A. hidden reusable renderer/WebView B. destroy/recreate after Appearances
 
-Measure memory and first-frame latency on macOS and Windows.
+Windows 2026-09-05 Task Manager sample (CPU-process working set only): idle after an Appearance kept WebView2 around 2.2 MB with 0% CPU; an Appearance peaked around 25–31 MB and did not grow on the second run. That supports A for now. Do not treat Task Manager 0% during an Appearance as a true active-CPU figure.
 
 ### O-002 --- Renderer window size strategy
 
@@ -170,16 +188,10 @@ Start with A.
 
 ### O-003 --- Dialogue presentation
 
-Needs product decision.
+Accepted for Phase 1: short static HTML overlay text in the Appearance
+WebView. No audio, TTS, or Three.js speech bubbles.
 
-Possible options:
-
--   speech bubble rendered in Three.js
--   HTML overlay inside the same WebView
--   native window text
--   audio + subtitle
-
-Start with a simple HTML/Three.js test label, then revisit.
+Revisit if a later Scene needs a different presentation.
 
 ### O-004 --- Audio
 

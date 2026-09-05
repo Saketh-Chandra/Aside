@@ -1,184 +1,118 @@
 # Aside --- Naming System
 
-## Core vocabulary
+Aside borrows its vocabulary from theatre and filmmaking: an **aside**
+is a brief moment when a character steps out of the main action to
+address the audience, then returns. That is the product.
 
-Use a small, consistent vocabulary throughout the product and codebase.
+Code and user-facing copy should sound like a small scene, not a
+notification system.
 
-### Aside
+## Language
 
-The overall product.
+**Aside**:
+The product, and the feeling of one brief character visit.
+_Avoid_: app, overlay app, companion daemon
 
-Example:
+**Appearance**:
+One complete visible visit: entrance, moments, exit.
+_Avoid_: encounter (as a type), notification, popup, session, overlay
+event
 
-> "Aside is ready."
+**Scene**:
+The scripted sequence performed during an appearance.
+_Avoid_: animation playlist, encounter script, notification template
 
-### Appearance
+**Character**:
+The performer in the scene.
+_Avoid_: avatar, NPC, mascot, pet, model (in user-facing copy)
 
-One complete visible visit by a character.
+**Moment**:
+A short beat inside a scene: a look, a line, a gesture.
+_Avoid_: step, action item, alert
 
-Example:
+**Entrance / Exit**:
+The blocking that begins and ends an appearance.
+_Avoid_: show/hide window, spawn/despawn, open/close overlay
 
-> "An appearance starts."
+**Trigger**:
+The cue that starts an appearance (a Pomodoro ending, a test tray
+command). In filmmaking terms this is a cue; in code keep **Trigger**.
+_Avoid_: notification event, overlay event, renderer event
 
-An appearance includes entering, interacting, and leaving.
+**Encounter**:
+Audience flavor for an appearance that feels spontaneous. Not a
+lifecycle type and not a code type. **Appearance** is canonical.
+_Avoid_: using Encounter in Rust/TS type names or IPC
 
-### Scene
+**Nudge**:
+A gentle, productivity-oriented moment (“Take a break.”).
+_Avoid_: reminder, alert, notification
 
-A scripted sequence executed during an appearance.
+**Visit**:
+Casual synonym for an appearance in copy. Not a code type.
 
-Example:
-
-``` text
-Scene
-  -> enter
-  -> look
-  -> speak
-  -> gesture
-  -> exit
-```
-
-### Encounter
-
-A broader conceptual term for an appearance, especially for random or
-game-like interactions.
-
-Use "encounter" when the event feels spontaneous.
-
-### Character
-
-The 3D entity performing the appearance.
-
-### Moment
-
-A short user-facing interaction.
-
-A moment may contain dialogue, animation, or an emote.
-
-### Trigger
-
-The event that causes an appearance.
-
-Examples:
+## Runtime chain
 
 ``` text
-pomodoro.break_started
-calendar.event_soon
-random.encounter
-system.idle
-```
-
-### Entrance / Exit
-
-The beginning and ending choreography of an appearance.
-
-### Nudge
-
-A gentle productivity-oriented interaction.
-
-Example:
-
-> "Take a break."
-
-## Recommended conceptual model
-
-``` text
-Trigger
+Trigger (cue)
    ↓
-Encounter
+Scene
    ↓
 Appearance
-   ↓
-Scene
    ↓
 Character
    ↓
 Moment(s)
 ```
 
-This is conceptual rather than a requirement that every term becomes a
-code type.
+``` text
+Appearance
+  -> entrance
+  -> moments (look, speak, gesture)
+  -> exit
+```
 
-## User-facing language
+This is conceptual. Not every word needs a type. Do not insert
+Encounter, overlay, or renderer into this chain.
 
-Prefer natural phrases:
+## Audience language
+
+Prefer:
 
 -   "Make an appearance"
--   "Start an encounter"
--   "A character dropped by"
 -   "A little aside"
--   "Show me an Aside"
--   "Dismiss"
--   "Send away"
+-   "A character dropped by"
+-   "Send away" / "Send them on their way"
 -   "Another time"
 
-Avoid exposing implementation terms such as:
+Avoid exposing:
 
--   renderer
--   WebView
--   IPC
--   native overlay
--   event bus
--   scene graph
-
-unless the user is in a developer/debug context.
+-   renderer, WebView, IPC, native overlay, event bus, scene graph
+-   start/stop session, dismiss notification, trigger overlay
 
 ## Code naming
 
-Recommended examples:
+Use the glossary in types and modules:
 
 ``` text
-AsideApp
-AppearanceManager
+AppearanceSession
+AppearanceRenderer
 SceneRunner
 CharacterController
-TriggerManager
-EventBus
 CharacterManifest
-SceneDefinition
-OverlayWindow
+Trigger
 ```
 
-Avoid names like:
+Keep native window details behind names like `OverlayWindow` in Rust.
+Do not name types `NotificationManager`, `PopupManager`,
+`EncounterRenderer`, or after a specific character.
+
+## Folders
 
 ``` text
-NotificationManager
-PopupManager
-ElectronWindow
-SpiderManManager
-```
-
-The latter names encode implementation or a specific character instead
-of the product model.
-
-## File naming
-
-Potential examples:
-
-``` text
+appearance/
 scene/
 character/
-appearance/
 trigger/
 overlay/
-integration/
-```
-
-A possible scene definition:
-
-``` text
-scenes/
-  pomodoro-break/
-  calendar-soon/
-  random-wave/
-  welcome/
-```
-
-A possible character package:
-
-``` text
-characters/
-  test-character/
-    character.glb
-    metadata.json
-    dialogue.json
 ```

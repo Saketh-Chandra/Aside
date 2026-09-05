@@ -4,7 +4,7 @@
 your workday.**
 
 Aside is a macOS + Windows desktop application built around short,
-game-like character appearances.
+cinematic character appearances.
 
 A Pomodoro finishes. A meeting is approaching. Something random happens.
 
@@ -91,7 +91,7 @@ stop rendering
 ```
 
 Only after this works reliably should the project expand into Pomodoro,
-Calendar, Random Encounters, and other integrations.
+Calendar, and other integrations.
 
 ## Documentation
 
@@ -101,6 +101,8 @@ Calendar, Random Encounters, and other integrations.
 -   `ARCHITECTURE_DECISIONS.md` --- architecture decisions
 -   `ASIDE_BRAND_CONTEXT.md` --- meaning and philosophy behind the name
 -   `ASIDE_NAMING_SYSTEM.md` --- product and code vocabulary
+-   `THIRD_PARTY_ASSETS.md` --- licenses and attribution for bundled
+    assets
 
 ## Name
 

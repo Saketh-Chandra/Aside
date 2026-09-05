@@ -99,6 +99,9 @@ Avoid:
 Technical implementation can use technical terminology internally, but
 user-facing language should feel cinematic and conversational.
 
+**Appearance** is the canonical name for one visit in code. Encounter,
+visit, and aside are audience words for the same idea.
+
 ## Example language
 
 Instead of:
