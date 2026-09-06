@@ -8,11 +8,10 @@ import {
   reportOverlayReady,
 } from "./ipc";
 import { useAppearanceStore } from "./store";
-import { foxManifest } from "../character/fox";
 import { CharacterController } from "../character/CharacterController";
-import type { CharacterManifest } from "../character/manifest";
+import { loadPackage } from "../character/loadPackage";
 import { runScene } from "../scene/SceneRunner";
-import { testFoxScene } from "../scene/testFoxScene";
+import { sceneFor } from "../scene/selectScene";
 import { isAbortError, wait } from "../scene/wait";
 import { AppearanceRenderer } from "../three/AppearanceRenderer";
 
@@ -70,7 +69,7 @@ export function useAppearanceRuntime(
         return;
       }
 
-      const { appearanceId, characterId } = parsed.data;
+      const { appearanceId, characterId, trigger, stage } = parsed.data;
       abortRef.current?.abort();
       const abort = new AbortController();
       abortRef.current = abort;
@@ -92,12 +91,12 @@ export function useAppearanceRuntime(
 
       try {
         renderer.startLoop();
-        const manifest = manifestFor(characterId);
+        const manifest = await loadPackage(characterId, abort.signal);
         await controller.load(manifest, abort.signal);
         useAppearanceStore.getState().setPhase("playing");
         useAppearanceStore.getState().setStatus("A character stepped into the scene.");
         await runScene(
-          testFoxScene(manifest),
+          sceneFor(trigger, manifest, stage),
           {
             enter: (direction, durationMs, signal) =>
               controller.enter(direction, durationMs, signal),
@@ -201,12 +200,4 @@ async function speak(
       store.setDialogue(null);
     }
   }
-}
-
-function manifestFor(characterId: string): CharacterManifest {
-  if (characterId === foxManifest.id) {
-    return foxManifest;
-  }
-
-  throw new Error(`Unknown character "${characterId}".`);
 }

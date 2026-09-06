@@ -1,7 +1,10 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { abortSignalForLoad } from "../character/loadPackage";
+import type { CharacterManifest } from "../character/manifest";
 import { LoadGeneration } from "../character/loadGuard";
 import { abortError, throwIfAborted } from "../scene/wait";
+import { hideAppearanceProps } from "./prepareCharacter";
 
 const TARGET_MODEL_HEIGHT = 2.1;
 
@@ -43,7 +46,11 @@ export class AppearanceRenderer {
     }
   }
 
-  async loadModel(url: string, signal: AbortSignal): Promise<string[]> {
+  async loadModel(
+    url: string,
+    signal: AbortSignal,
+    presentation: CharacterManifest["presentation"] = {},
+  ): Promise<string[]> {
     throwIfAborted(signal);
     this.clearModel();
 
@@ -54,14 +61,29 @@ export class AppearanceRenderer {
     signal.addEventListener("abort", abort, { once: true });
 
     try {
-      const gltf = await this.loader.loadAsync(url);
+      const response = await fetch(url, { signal: abortSignalForLoad(signal) });
+      if (!response.ok) {
+        throw new Error(`Failed to load model "${url}".`);
+      }
+
+      const buffer = await response.arrayBuffer();
+      throwIfAborted(signal);
+      const gltf = await new Promise<GLTF>((resolve, reject) => {
+        this.loader.parse(buffer, "", resolve, reject);
+      });
       if (!this.loadGuard.isCurrent(generation) || signal.aborted) {
         disposeObject(gltf.scene);
         throw abortError("Appearance was cancelled while loading.");
       }
 
+      hideAppearanceProps(gltf.scene);
       this.model = gltf.scene;
-      frameModel(this.model);
+      frameModel(this.model, presentation);
+      this.model.traverse((object) => {
+        if (object instanceof THREE.SkinnedMesh) {
+          object.frustumCulled = false;
+        }
+      });
       this.basePosition.copy(this.model.position);
       this.offsetX = 0;
       this.applyOffset();
@@ -97,6 +119,7 @@ export class AppearanceRenderer {
     this.action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     this.action.clampWhenFinished = !loop;
     this.action.reset().play();
+    this.mixer.update(0);
   }
 
   setOffsetX(offsetX: number) {
@@ -234,8 +257,8 @@ export class AppearanceRenderer {
       return;
     }
 
-    const width = Math.max(this.canvas.clientWidth, 1);
-    const height = Math.max(this.canvas.clientHeight, 1);
+    const width = Math.min(Math.max(this.canvas.clientWidth || window.innerWidth, 1), 960);
+    const height = Math.min(Math.max(this.canvas.clientHeight || window.innerHeight, 1), 840);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
@@ -269,7 +292,13 @@ export class AppearanceRenderer {
   }
 }
 
-function frameModel(model: THREE.Object3D) {
+function frameModel(
+  model: THREE.Object3D,
+  presentation: CharacterManifest["presentation"] = {},
+) {
+  if (presentation.rotateZDeg) {
+    model.rotation.z += THREE.MathUtils.degToRad(presentation.rotateZDeg);
+  }
   model.updateMatrixWorld(true);
 
   const initialBounds = new THREE.Box3().setFromObject(model);

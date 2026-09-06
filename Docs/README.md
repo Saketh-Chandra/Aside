@@ -123,7 +123,10 @@ That is exactly the product interaction we want:
 
 ## Assets
 
--   `assets/` --- assets folder
--   `assets/spider-man_brand_new_day.glb` --- 4k resolution Spider-Man model
--   `assets/spider-man_brand_new_day_1k.glb` --- 1k resolution Spider-Man model
--   `assets/license` --- license for the Spider-Man model CC BY 4.0
+Development-only Spider-Man models (do not ship):
+
+-   `Docs/asserts/` --- development models folder
+-   `Docs/asserts/License` --- CC BY 4.0 attribution
+-   `Docs/asserts/spider-man_brand_new_day.glb` --- 4k resolution
+-   `Docs/asserts/spider-man_brand_new_day_1k.glb` --- 1k resolution
+-   `Docs/asserts/spider-man_brand_new_day_mff.glb` --- MFF resolution (multiple animations; the development Package model)

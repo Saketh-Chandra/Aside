@@ -1,0 +1,296 @@
+use serde::{Deserialize, Serialize};
+
+pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
+pub const DEFAULT_WORK_MINUTES: u32 = 25;
+pub const DEFAULT_BREAK_MINUTES: u32 = 5;
+pub const DEFAULT_SNOOZE_MINUTES: u32 = 60;
+pub const DEFAULT_RANDOM_ENABLED: bool = true;
+pub const DEFAULT_RANDOM_ACTIVE_START_MINUTES: u32 = 9 * 60;
+pub const DEFAULT_RANDOM_ACTIVE_END_MINUTES: u32 = 18 * 60;
+pub const DEFAULT_RANDOM_INTERVAL_MIN_MINUTES: u32 = 25;
+pub const DEFAULT_RANDOM_INTERVAL_MAX_MINUTES: u32 = 55;
+pub const DEFAULT_RANDOM_DAILY_CAP: u32 = 6;
+pub const DEFAULT_RANDOM_COOLDOWN_MINUTES: u32 = 20;
+pub const MIN_INTERVAL_MINUTES: u32 = 1;
+pub const MAX_INTERVAL_MINUTES: u32 = 180;
+pub const MIN_SNOOZE_MINUTES: u32 = 5;
+pub const MAX_SNOOZE_MINUTES: u32 = 480;
+pub const MIN_DAY_MINUTE: u32 = 0;
+pub const MAX_DAY_MINUTE: u32 = 24 * 60 - 1;
+pub const MIN_DAILY_CAP: u32 = 1;
+pub const MAX_DAILY_CAP: u32 = 24;
+pub const MIN_COOLDOWN_MINUTES: u32 = 1;
+pub const MAX_COOLDOWN_MINUTES: u32 = 480;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub schema_version: u32,
+    pub work_minutes: u32,
+    pub break_minutes: u32,
+    pub snooze_minutes: u32,
+    #[serde(default = "default_random_enabled")]
+    pub random_enabled: bool,
+    #[serde(default = "default_random_active_start")]
+    pub random_active_start_minutes: u32,
+    #[serde(default = "default_random_active_end")]
+    pub random_active_end_minutes: u32,
+    #[serde(default = "default_random_interval_min")]
+    pub random_interval_min_minutes: u32,
+    #[serde(default = "default_random_interval_max")]
+    pub random_interval_max_minutes: u32,
+    #[serde(default = "default_random_daily_cap")]
+    pub random_daily_cap: u32,
+    #[serde(default = "default_random_cooldown")]
+    pub random_cooldown_minutes: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsInput {
+    pub work_minutes: u32,
+    pub break_minutes: u32,
+    pub snooze_minutes: u32,
+    #[serde(default = "default_random_enabled")]
+    pub random_enabled: bool,
+    #[serde(default = "default_random_active_start")]
+    pub random_active_start_minutes: u32,
+    #[serde(default = "default_random_active_end")]
+    pub random_active_end_minutes: u32,
+    #[serde(default = "default_random_interval_min")]
+    pub random_interval_min_minutes: u32,
+    #[serde(default = "default_random_interval_max")]
+    pub random_interval_max_minutes: u32,
+    #[serde(default = "default_random_daily_cap")]
+    pub random_daily_cap: u32,
+    #[serde(default = "default_random_cooldown")]
+    pub random_cooldown_minutes: u32,
+}
+
+fn default_random_enabled() -> bool {
+    DEFAULT_RANDOM_ENABLED
+}
+fn default_random_active_start() -> u32 {
+    DEFAULT_RANDOM_ACTIVE_START_MINUTES
+}
+fn default_random_active_end() -> u32 {
+    DEFAULT_RANDOM_ACTIVE_END_MINUTES
+}
+fn default_random_interval_min() -> u32 {
+    DEFAULT_RANDOM_INTERVAL_MIN_MINUTES
+}
+fn default_random_interval_max() -> u32 {
+    DEFAULT_RANDOM_INTERVAL_MAX_MINUTES
+}
+fn default_random_daily_cap() -> u32 {
+    DEFAULT_RANDOM_DAILY_CAP
+}
+fn default_random_cooldown() -> u32 {
+    DEFAULT_RANDOM_COOLDOWN_MINUTES
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            schema_version: SETTINGS_SCHEMA_VERSION,
+            work_minutes: DEFAULT_WORK_MINUTES,
+            break_minutes: DEFAULT_BREAK_MINUTES,
+            snooze_minutes: DEFAULT_SNOOZE_MINUTES,
+            random_enabled: DEFAULT_RANDOM_ENABLED,
+            random_active_start_minutes: DEFAULT_RANDOM_ACTIVE_START_MINUTES,
+            random_active_end_minutes: DEFAULT_RANDOM_ACTIVE_END_MINUTES,
+            random_interval_min_minutes: DEFAULT_RANDOM_INTERVAL_MIN_MINUTES,
+            random_interval_max_minutes: DEFAULT_RANDOM_INTERVAL_MAX_MINUTES,
+            random_daily_cap: DEFAULT_RANDOM_DAILY_CAP,
+            random_cooldown_minutes: DEFAULT_RANDOM_COOLDOWN_MINUTES,
+        }
+    }
+}
+
+impl Settings {
+    pub fn from_input(input: SettingsInput) -> Result<Self, String> {
+        let work_minutes = validate_interval(input.work_minutes, "Work")?;
+        let break_minutes = validate_interval(input.break_minutes, "Break")?;
+        let snooze_minutes = validate_snooze(input.snooze_minutes)?;
+        let random_active_start_minutes =
+            validate_day_minute(input.random_active_start_minutes, "Active hours start")?;
+        let random_active_end_minutes =
+            validate_day_minute(input.random_active_end_minutes, "Active hours end")?;
+        if random_active_start_minutes >= random_active_end_minutes {
+            return Err("Active hours start must be before end.".into());
+        }
+        let random_interval_min_minutes =
+            validate_interval(input.random_interval_min_minutes, "Random interval minimum")?;
+        let random_interval_max_minutes =
+            validate_interval(input.random_interval_max_minutes, "Random interval maximum")?;
+        if random_interval_min_minutes > random_interval_max_minutes {
+            return Err("Random interval minimum must be at most the maximum.".into());
+        }
+        let random_daily_cap = validate_cap(input.random_daily_cap)?;
+        let random_cooldown_minutes = validate_cooldown(input.random_cooldown_minutes)?;
+        Ok(Self {
+            schema_version: SETTINGS_SCHEMA_VERSION,
+            work_minutes,
+            break_minutes,
+            snooze_minutes,
+            random_enabled: input.random_enabled,
+            random_active_start_minutes,
+            random_active_end_minutes,
+            random_interval_min_minutes,
+            random_interval_max_minutes,
+            random_daily_cap,
+            random_cooldown_minutes,
+        })
+    }
+
+    pub fn parse_or_default(value: Result<Self, crate::persist::PersistError>) -> Self {
+        match value {
+            Ok(settings) => settings.validated_or_default(),
+            Err(_) => Self::default(),
+        }
+    }
+
+    pub fn validated_or_default(self) -> Self {
+        if self.schema_version != 1 && self.schema_version != SETTINGS_SCHEMA_VERSION {
+            return Self::default();
+        }
+
+        Self::from_input(SettingsInput {
+            work_minutes: self.work_minutes,
+            break_minutes: self.break_minutes,
+            snooze_minutes: self.snooze_minutes,
+            random_enabled: self.random_enabled,
+            random_active_start_minutes: self.random_active_start_minutes,
+            random_active_end_minutes: self.random_active_end_minutes,
+            random_interval_min_minutes: self.random_interval_min_minutes,
+            random_interval_max_minutes: self.random_interval_max_minutes,
+            random_daily_cap: self.random_daily_cap,
+            random_cooldown_minutes: self.random_cooldown_minutes,
+        })
+        .unwrap_or_default()
+    }
+
+    pub fn duration_for(&self, phase: crate::pomodoro::IntervalPhase) -> u32 {
+        match phase {
+            crate::pomodoro::IntervalPhase::Work => self.work_minutes,
+            crate::pomodoro::IntervalPhase::Break => self.break_minutes,
+        }
+    }
+}
+
+fn validate_interval(minutes: u32, label: &str) -> Result<u32, String> {
+    if (MIN_INTERVAL_MINUTES..=MAX_INTERVAL_MINUTES).contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(format!(
+            "{label} must be between {MIN_INTERVAL_MINUTES} and {MAX_INTERVAL_MINUTES} minutes."
+        ))
+    }
+}
+
+fn validate_snooze(minutes: u32) -> Result<u32, String> {
+    if (MIN_SNOOZE_MINUTES..=MAX_SNOOZE_MINUTES).contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(format!(
+            "Snooze must be between {MIN_SNOOZE_MINUTES} and {MAX_SNOOZE_MINUTES} minutes."
+        ))
+    }
+}
+
+fn validate_day_minute(minutes: u32, label: &str) -> Result<u32, String> {
+    if (MIN_DAY_MINUTE..=MAX_DAY_MINUTE).contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(format!("{label} must be a time on the same local day."))
+    }
+}
+
+fn validate_cap(cap: u32) -> Result<u32, String> {
+    if (MIN_DAILY_CAP..=MAX_DAILY_CAP).contains(&cap) {
+        Ok(cap)
+    } else {
+        Err(format!(
+            "Daily cap must be between {MIN_DAILY_CAP} and {MAX_DAILY_CAP}."
+        ))
+    }
+}
+
+fn validate_cooldown(minutes: u32) -> Result<u32, String> {
+    if (MIN_COOLDOWN_MINUTES..=MAX_COOLDOWN_MINUTES).contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(format!(
+            "Random cooldown must be between {MIN_COOLDOWN_MINUTES} and {MAX_COOLDOWN_MINUTES} minutes."
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn canonical_input() -> SettingsInput {
+        SettingsInput {
+            work_minutes: 25,
+            break_minutes: 5,
+            snooze_minutes: 60,
+            random_enabled: true,
+            random_active_start_minutes: 9 * 60,
+            random_active_end_minutes: 18 * 60,
+            random_interval_min_minutes: 25,
+            random_interval_max_minutes: 55,
+            random_daily_cap: 6,
+            random_cooldown_minutes: 20,
+        }
+    }
+
+    #[test]
+    fn defaults_are_the_canonical_v0_durations() {
+        let settings = Settings::default();
+        assert_eq!(settings.work_minutes, 25);
+        assert_eq!(settings.break_minutes, 5);
+        assert_eq!(settings.snooze_minutes, 60);
+        assert!(settings.random_enabled);
+        assert_eq!(settings.random_daily_cap, 6);
+        assert_eq!(settings.random_cooldown_minutes, 20);
+    }
+
+    #[test]
+    fn rejects_out_of_range_durations() {
+        let mut input = canonical_input();
+        input.work_minutes = 0;
+        assert!(Settings::from_input(input).is_err());
+    }
+
+    #[test]
+    fn rejects_inverted_active_hours() {
+        let mut input = canonical_input();
+        input.random_active_start_minutes = 18 * 60;
+        input.random_active_end_minutes = 9 * 60;
+        assert!(Settings::from_input(input).is_err());
+    }
+
+    #[test]
+    fn unknown_schema_falls_back_to_defaults() {
+        let mut settings = Settings::default();
+        settings.schema_version = 99;
+        settings.work_minutes = 40;
+        assert_eq!(settings.validated_or_default(), Settings::default());
+    }
+
+    #[test]
+    fn v1_file_keeps_pomodoro_durations_and_fills_random_defaults() {
+        let parsed: Settings = serde_json::from_str(
+            r#"{"schemaVersion":1,"workMinutes":40,"breakMinutes":10,"snoozeMinutes":15}"#,
+        )
+        .unwrap();
+        let settings = parsed.validated_or_default();
+        assert_eq!(settings.work_minutes, 40);
+        assert_eq!(settings.break_minutes, 10);
+        assert_eq!(settings.snooze_minutes, 15);
+        assert!(settings.random_enabled);
+        assert_eq!(settings.random_interval_min_minutes, 25);
+        assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
+    }
+}

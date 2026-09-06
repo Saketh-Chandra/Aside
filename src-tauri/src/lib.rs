@@ -1,18 +1,58 @@
 mod appearance;
+mod overlay;
+mod persist;
+mod pomodoro;
+mod random;
+mod settings;
+mod tray;
 
-use std::{sync::Mutex, thread, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Mutex, MutexGuard},
+    thread,
+    time::{Duration, Instant, SystemTime},
+};
 
 use appearance::{
-    AppearanceSession, TerminalEffect, TerminalOutcome, CANCEL_WATCHDOG_MS,
+    AppearanceSession, Stage, TerminalEffect, TerminalOutcome, CANCEL_WATCHDOG_MS,
+    DEV_CHARACTER_ID, TEST_CHARACTER_ID,
 };
+use chrono::Utc;
+use persist::{random_state_path, settings_path, timer_state_path, write_json};
+use pomodoro::{Pomodoro, TimerSnapshot, TimerState, TimerStatus};
+use rand::Rng;
+use random::{local_offset, Constraints, RandomSchedule, RandomState, RandomTick, TRIGGER_RANDOM};
+use serde::Serialize;
+use settings::{Settings, SettingsInput};
 use tauri::{
-    menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, RunEvent, State, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+use tray::{refresh_tray, TrayHandles};
 
-fn lock_session(state: &Mutex<AppearanceSession>) -> std::sync::MutexGuard<'_, AppearanceSession> {
-    state
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSnapshot {
+    #[serde(flatten)]
+    timer: TimerSnapshot,
+    random_enabled: bool,
+    random_presented_today: u32,
+    random_daily_cap: u32,
+}
+
+pub(crate) struct Runtime {
+    appearance: Mutex<AppearanceSession>,
+    pomodoro: Mutex<Pomodoro>,
+    random: Mutex<RandomSchedule>,
+    settings: Mutex<Settings>,
+    data_dir: PathBuf,
+    tray: Mutex<Option<TrayHandles>>,
+    settings_ready: Mutex<bool>,
+    settings_open_requested: Mutex<bool>,
+    character_id: Mutex<String>,
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -21,8 +61,11 @@ fn overlay_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     app.get_webview_window("main")
 }
 
-fn present_overlay(app: &AppHandle) {
+fn present_overlay(app: &AppHandle, stage: Stage) {
     if let Some(window) = overlay_window(app) {
+        if let Err(error) = overlay::place_on_stage(&window, stage) {
+            eprintln!("failed to place overlay on stage: {error}");
+        }
         if let Err(error) = window.set_ignore_cursor_events(true) {
             eprintln!("failed to enable click-through: {error}");
         }
@@ -40,29 +83,119 @@ fn hide_overlay(app: &AppHandle) {
     }
 }
 
-fn start_test_appearance(app: &AppHandle) {
-    let Some(state) = app.try_state::<Mutex<AppearanceSession>>() else {
-        return;
-    };
-    let start = lock_session(&state).try_start();
-    let Some(start) = start else {
-        return;
-    };
-
-    present_overlay(app);
-    if let Err(error) = app.emit_to("main", "appearance://start", start) {
-        eprintln!("failed to emit appearance start: {error}");
+fn persist_settings(runtime: &Runtime, settings: &Settings) {
+    if let Err(error) = write_json(&settings_path(&runtime.data_dir), settings) {
+        eprintln!("failed to persist settings: {error}");
     }
 }
 
-fn send_away(app: &AppHandle) {
-    let Some(state) = app.try_state::<Mutex<AppearanceSession>>() else {
+fn persist_timer(runtime: &Runtime, state: &TimerState) {
+    if let Err(error) = write_json(&timer_state_path(&runtime.data_dir), state) {
+        eprintln!("failed to persist timer state: {error}");
+    }
+}
+
+fn persist_random(runtime: &Runtime, state: &RandomState) {
+    if let Err(error) = write_json(&random_state_path(&runtime.data_dir), state) {
+        eprintln!("failed to persist random state: {error}");
+    }
+}
+
+fn current_snapshot(app: &AppHandle) -> AppSnapshot {
+    let runtime = app.state::<Runtime>();
+    let timer = lock(&runtime.pomodoro).snapshot(Instant::now(), SystemTime::now());
+    let settings = lock(&runtime.settings).clone();
+    let random = lock(&runtime.random).snapshot(&settings);
+    AppSnapshot {
+        timer,
+        random_enabled: random.enabled,
+        random_presented_today: random.presented_today,
+        random_daily_cap: random.daily_cap,
+    }
+}
+
+fn emit_status(app: &AppHandle) {
+    if let Err(error) = app.emit("pomodoro://status", current_snapshot(app)) {
+        eprintln!("failed to emit pomodoro status: {error}");
+    }
+}
+
+fn persist_and_refresh(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    persist_timer(&runtime, lock(&runtime.pomodoro).state());
+    refresh_tray(app);
+    emit_status(app);
+}
+
+pub(crate) fn start_appearance(app: &AppHandle, trigger: &str) -> bool {
+    let stage = stage_for_trigger(trigger);
+    let runtime = app.state::<Runtime>();
+    let character_id = lock(&runtime.character_id).clone();
+    let start = lock(&runtime.appearance).try_start(trigger, stage, &character_id);
+    let Some(start) = start else {
+        return false;
+    };
+
+    present_overlay(app, start.stage);
+    if let Err(error) = app.emit_to("main", "appearance://start", start) {
+        eprintln!("failed to emit appearance start: {error}");
+    }
+    true
+}
+
+fn stage_for_trigger(trigger: &str) -> Stage {
+    if trigger == TRIGGER_RANDOM {
+        Stage::from_index(rand::thread_rng().gen_range(0..Stage::ALL.len()))
+    } else {
+        Stage::Right
+    }
+}
+
+pub(crate) fn set_debug_character(app: &AppHandle, character_id: &str) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    if character_id != TEST_CHARACTER_ID && character_id != DEV_CHARACTER_ID {
+        return;
+    }
+
+    let runtime = app.state::<Runtime>();
+    *lock(&runtime.character_id) = character_id.to_string();
+    let tray_guard = lock(&runtime.tray);
+    let Some(tray) = tray_guard.as_ref() else {
         return;
     };
-    let cancel = lock_session(&state).try_send_away();
+    if let Some(fox) = tray.character_fox.as_ref() {
+        let _ = fox.set_checked(character_id == TEST_CHARACTER_ID);
+    }
+    if let Some(spider) = tray.character_spider_man.as_ref() {
+        let _ = spider.set_checked(character_id == DEV_CHARACTER_ID);
+    }
+}
+
+pub(crate) fn send_away(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let dropped = lock(&runtime.pomodoro).drop_pending();
+    if dropped {
+        persist_timer(&runtime, lock(&runtime.pomodoro).state());
+    }
+
+    let random_dismissed = lock(&runtime.appearance).active_trigger() == Some(TRIGGER_RANDOM);
+    let cancel = lock(&runtime.appearance).try_send_away();
     let Some(cancel) = cancel else {
+        if dropped {
+            refresh_tray(app);
+            emit_status(app);
+        }
         return;
     };
+
+    if random_dismissed {
+        let settings = lock(&runtime.settings).clone();
+        let now = Utc::now();
+        lock(&runtime.random).on_random_dismissed(&settings, now, local_offset());
+        persist_random(&runtime, lock(&runtime.random).state());
+    }
 
     if let Err(error) = app.emit_to("main", "appearance://cancel", cancel.clone()) {
         eprintln!("failed to emit appearance cancel: {error}");
@@ -75,15 +208,16 @@ fn start_cancel_watchdog(app: AppHandle, appearance_id: String) {
     tauri::async_runtime::spawn_blocking(move || {
         thread::sleep(Duration::from_millis(CANCEL_WATCHDOG_MS));
 
-        let Some(state) = app.try_state::<Mutex<AppearanceSession>>() else {
+        let Some(runtime) = app.try_state::<Runtime>() else {
             return;
         };
-        let should_hide = lock_session(&state).force_idle_if_cancelling(&appearance_id);
-        drop(state);
+        let should_hide = lock(&runtime.appearance).force_idle_if_cancelling(&appearance_id);
+        drop(runtime);
 
         if should_hide {
             eprintln!("appearance {appearance_id} cancel watchdog force-hid the overlay");
             hide_overlay(&app);
+            try_dispatch(&app);
         }
     });
 }
@@ -93,101 +227,336 @@ fn apply_terminal_report(
     appearance_id: String,
     outcome: TerminalOutcome,
 ) -> Result<(), String> {
-    let state = app.state::<Mutex<AppearanceSession>>();
-    let effect = lock_session(&state).report(&appearance_id, outcome);
+    let runtime = app.state::<Runtime>();
+    let effect = lock(&runtime.appearance).report(&appearance_id, outcome);
     if effect == TerminalEffect::ReturnedToIdle {
         hide_overlay(app);
+        try_dispatch(app);
     }
     Ok(())
 }
 
-fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let test_item = MenuItem::with_id(app, "test-appearance", "Make an appearance", true, None::<&str>)?;
-    let send_away_item = MenuItem::with_id(app, "send-away", "Send them on their way", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&test_item, &send_away_item, &quit_item])?;
+pub(crate) fn on_start_pause(app: &AppHandle) {
+    match current_snapshot(app).timer.status {
+        TimerStatus::Running => pause_timer(app),
+        TimerStatus::Ready | TimerStatus::Paused => start_timer(app),
+    }
+}
 
-    let icon = app
-        .default_window_icon()
-        .expect("bundled window icon")
-        .clone();
+fn start_timer(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let settings = lock(&runtime.settings).clone();
+    let started = lock(&runtime.pomodoro).start(&settings, Instant::now(), SystemTime::now());
+    if started {
+        persist_and_refresh(app);
+        try_dispatch(app);
+    }
+}
 
-    TrayIconBuilder::with_id("aside-tray")
-        .icon(icon)
-        .tooltip("Aside")
-        .menu(&menu)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "test-appearance" => start_test_appearance(app),
-            "send-away" => send_away(app),
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .build(app)?;
+fn pause_timer(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    if lock(&runtime.pomodoro).pause(Instant::now()) {
+        persist_and_refresh(app);
+    }
+}
 
-    Ok(())
+pub(crate) fn reset_timer(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    if lock(&runtime.pomodoro).reset() {
+        persist_and_refresh(app);
+    }
+}
+
+pub(crate) fn on_snooze_toggle(app: &AppHandle) {
+    if current_snapshot(app).timer.snoozed {
+        resume_appearances(app);
+    } else {
+        snooze_appearances(app);
+    }
+}
+
+fn snooze_appearances(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let minutes = lock(&runtime.settings).snooze_minutes;
+    lock(&runtime.pomodoro).snooze(minutes, SystemTime::now());
+    persist_and_refresh(app);
+}
+
+fn resume_appearances(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    lock(&runtime.pomodoro).resume_appearances();
+    persist_and_refresh(app);
+    try_dispatch(app);
+}
+
+fn try_dispatch(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let (overlay_ready, idle) = {
+        let appearance = lock(&runtime.appearance);
+        (appearance.is_overlay_ready(), appearance.is_idle())
+    };
+    let before = lock(&runtime.pomodoro).state().clone();
+    let kind = lock(&runtime.pomodoro).take_dispatch(overlay_ready, idle, SystemTime::now());
+    if kind.is_some() || before != *lock(&runtime.pomodoro).state() {
+        persist_timer(&runtime, lock(&runtime.pomodoro).state());
+        refresh_tray(app);
+        emit_status(app);
+    }
+    if let Some(kind) = kind {
+        start_appearance(app, kind.trigger());
+    }
+}
+
+fn tick_random(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let settings = lock(&runtime.settings).clone();
+    let (overlay_ready, appearance_busy, work_running, snoozed) = {
+        let appearance = lock(&runtime.appearance);
+        let pomodoro = lock(&runtime.pomodoro);
+        (
+            appearance.is_overlay_ready(),
+            !appearance.is_idle(),
+            pomodoro.is_running_work(),
+            pomodoro.snapshot(Instant::now(), SystemTime::now()).snoozed,
+        )
+    };
+    let now = Utc::now();
+    let offset = local_offset();
+    let before = lock(&runtime.random).state().clone();
+    let outcome = lock(&runtime.random).tick(
+        &settings,
+        now,
+        offset,
+        Constraints {
+            overlay_ready,
+            appearance_busy,
+            work_running,
+            snoozed,
+        },
+    );
+    if outcome == RandomTick::Present && start_appearance(app, TRIGGER_RANDOM) {
+        lock(&runtime.random).commit_presented(&settings, now, offset);
+    }
+    if before != *lock(&runtime.random).state() {
+        persist_random(&runtime, lock(&runtime.random).state());
+        emit_status(app);
+    }
+}
+
+fn tick(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let before = lock(&runtime.pomodoro).state().clone();
+    let outcome = lock(&runtime.pomodoro).tick(Instant::now(), SystemTime::now());
+    if before != *lock(&runtime.pomodoro).state() {
+        persist_timer(&runtime, lock(&runtime.pomodoro).state());
+    }
+    refresh_tray(app);
+    emit_status(app);
+    if !matches!(outcome, pomodoro::TickOutcome::None) {
+        try_dispatch(app);
+    }
+    tick_random(app);
+}
+
+fn spawn_ticker(app: AppHandle) {
+    thread::spawn(move || loop {
+        let running = app
+            .try_state::<Runtime>()
+            .map(|runtime| lock(&runtime.pomodoro).is_running())
+            .unwrap_or(false);
+        thread::sleep(Duration::from_millis(if running { 250 } else { 1_000 }));
+        let tick_app = app.clone();
+        let _ = app.run_on_main_thread(move || tick(&tick_app));
+    });
+}
+
+fn create_settings_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+        .title("Aside settings")
+        .inner_size(440.0, 640.0)
+        .resizable(false)
+        .maximizable(false)
+        .visible(false)
+        .focused(false)
+        .skip_taskbar(true)
+        .build()
+}
+
+fn reveal_settings(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("settings") else {
+        return;
+    };
+    let _ = window.set_skip_taskbar(false);
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn reset_settings_window_state(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    *lock(&runtime.settings_ready) = false;
+    *lock(&runtime.settings_open_requested) = false;
+}
+
+pub(crate) fn open_settings(app: &AppHandle) {
+    if app.get_webview_window("settings").is_none() {
+        let runtime = app.state::<Runtime>();
+        *lock(&runtime.settings_ready) = false;
+        if let Err(error) = create_settings_window(app) {
+            eprintln!("failed to open settings: {error}");
+            return;
+        }
+    }
+
+    let runtime = app.state::<Runtime>();
+    if *lock(&runtime.settings_ready) {
+        reveal_settings(app);
+    } else {
+        *lock(&runtime.settings_open_requested) = true;
+    }
+}
+
+fn load_settings(data_dir: &std::path::Path) -> Settings {
+    Settings::parse_or_default(persist::read_json(&settings_path(data_dir)))
+}
+
+fn load_pomodoro(data_dir: &std::path::Path) -> Pomodoro {
+    let state = persist::read_json(&timer_state_path(data_dir)).unwrap_or_default();
+    Pomodoro::from_saved(state, Instant::now(), SystemTime::now())
+}
+
+fn load_random(data_dir: &std::path::Path, settings: &Settings) -> RandomSchedule {
+    let state = persist::read_json(&random_state_path(data_dir)).unwrap_or_default();
+    let mut schedule = RandomSchedule::from_saved(state);
+    schedule.ensure_scheduled(settings, Utc::now(), local_offset());
+    schedule
 }
 
 #[tauri::command]
-fn overlay_ready(state: State<Mutex<AppearanceSession>>) {
-    lock_session(&state).mark_overlay_ready();
+fn overlay_ready(app: AppHandle) {
+    let runtime = app.state::<Runtime>();
+    lock(&runtime.appearance).mark_overlay_ready();
+    try_dispatch(&app);
 }
 
 #[tauri::command]
-fn appearance_completed(
-    appearance_id: String,
-    app: AppHandle,
-) -> Result<(), String> {
+fn appearance_completed(appearance_id: String, app: AppHandle) -> Result<(), String> {
     apply_terminal_report(&app, appearance_id, TerminalOutcome::Completed)
 }
 
 #[tauri::command]
-fn appearance_cancelled(
-    appearance_id: String,
-    app: AppHandle,
-) -> Result<(), String> {
+fn appearance_cancelled(appearance_id: String, app: AppHandle) -> Result<(), String> {
     apply_terminal_report(&app, appearance_id, TerminalOutcome::Cancelled)
 }
 
 #[tauri::command]
-fn appearance_failed(
-    appearance_id: String,
-    message: String,
-    app: AppHandle,
-) -> Result<(), String> {
+fn appearance_failed(appearance_id: String, message: String, app: AppHandle) -> Result<(), String> {
     eprintln!("appearance {appearance_id} failed: {message}");
     apply_terminal_report(&app, appearance_id, TerminalOutcome::Failed)
+}
+
+#[tauri::command]
+fn get_settings(runtime: State<Runtime>) -> Settings {
+    lock(&runtime.settings).clone()
+}
+
+#[tauri::command]
+fn save_settings(input: SettingsInput, app: AppHandle) -> Result<Settings, String> {
+    let settings = Settings::from_input(input)?;
+    let runtime = app.state::<Runtime>();
+    *lock(&runtime.settings) = settings.clone();
+    persist_settings(&runtime, &settings);
+    let now = Utc::now();
+    lock(&runtime.random).ensure_scheduled(&settings, now, local_offset());
+    persist_random(&runtime, lock(&runtime.random).state());
+    refresh_tray(&app);
+    emit_status(&app);
+    Ok(settings)
+}
+
+#[tauri::command]
+fn get_timer_snapshot(app: AppHandle) -> AppSnapshot {
+    current_snapshot(&app)
+}
+
+#[tauri::command]
+fn settings_ready(app: AppHandle) {
+    let runtime = app.state::<Runtime>();
+    *lock(&runtime.settings_ready) = true;
+    let should_show = *lock(&runtime.settings_open_requested);
+    if should_show {
+        *lock(&runtime.settings_open_requested) = false;
+        reveal_settings(&app);
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Mutex::new(AppearanceSession::new()))
         .setup(|app| {
-            build_tray(app)?;
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+
+            let settings = load_settings(&data_dir);
+            let pomodoro = load_pomodoro(&data_dir);
+            let random = load_random(&data_dir, &settings);
+
+            app.manage(Runtime {
+                appearance: Mutex::new(AppearanceSession::new()),
+                pomodoro: Mutex::new(pomodoro),
+                random: Mutex::new(random),
+                settings: Mutex::new(settings),
+                data_dir: data_dir.clone(),
+                tray: Mutex::new(None),
+                settings_ready: Mutex::new(false),
+                settings_open_requested: Mutex::new(false),
+                character_id: Mutex::new(TEST_CHARACTER_ID.to_string()),
+            });
+
+            let runtime = app.state::<Runtime>();
+            persist_timer(&runtime, lock(&runtime.pomodoro).state());
+            persist_settings(&runtime, &lock(&runtime.settings));
+            persist_random(&runtime, lock(&runtime.random).state());
+
+            let tray = tray::build_tray(app)?;
+            *lock(&runtime.tray) = Some(tray);
+            drop(runtime);
+
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_ignore_cursor_events(true);
                 let _ = window.hide();
             }
+
+            refresh_tray(app.handle());
+            spawn_ticker(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             overlay_ready,
             appearance_completed,
             appearance_cancelled,
-            appearance_failed
+            appearance_failed,
+            get_settings,
+            save_settings,
+            get_timer_snapshot,
+            settings_ready
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
         if let RunEvent::WindowEvent { label, event, .. } = event {
-            if label == "main" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
+            match (label.as_str(), event) {
+                ("main", WindowEvent::CloseRequested { api, .. }) => {
                     api.prevent_close();
                     send_away(app_handle);
                     hide_overlay(app_handle);
                 }
+                ("settings", WindowEvent::Destroyed) => {
+                    reset_settings_window_state(app_handle);
+                }
+                _ => {}
             }
         }
     });

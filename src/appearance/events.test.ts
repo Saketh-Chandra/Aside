@@ -7,16 +7,47 @@ describe("appearance event payloads", () => {
       appearanceStartSchema.parse({
         appearanceId: "appearance-1",
         characterId: "fox",
+        trigger: "tray.test",
+        stage: "right",
       }),
     ).toEqual({
       appearanceId: "appearance-1",
       characterId: "fox",
+      trigger: "tray.test",
+      stage: "right",
     });
+  });
+
+  test("accepts a corner stage", () => {
+    expect(
+      appearanceStartSchema.parse({
+        appearanceId: "appearance-1",
+        characterId: "fox",
+        trigger: "random.appearance",
+        stage: "bottomLeft",
+      }).stage,
+    ).toBe("bottomLeft");
   });
 
   test("rejects an empty appearance id", () => {
     expect(() =>
-      appearanceStartSchema.parse({ appearanceId: "", characterId: "fox" }),
+      appearanceStartSchema.parse({
+        appearanceId: "",
+        characterId: "fox",
+        trigger: "tray.test",
+        stage: "right",
+      }),
+    ).toThrow();
+  });
+
+  test("rejects an unknown stage", () => {
+    expect(() =>
+      appearanceStartSchema.parse({
+        appearanceId: "appearance-1",
+        characterId: "fox",
+        trigger: "tray.test",
+        stage: "top",
+      }),
     ).toThrow();
   });
 

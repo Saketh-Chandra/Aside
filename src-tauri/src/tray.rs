@@ -1,0 +1,182 @@
+use std::time::{Instant, SystemTime};
+
+use tauri::{
+    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
+    tray::{TrayIcon, TrayIconBuilder},
+    AppHandle, Manager, Wry,
+};
+
+use crate::{
+    lock,
+    pomodoro::{format_snooze_action, TimerStatus},
+    Runtime,
+};
+
+pub struct TrayHandles {
+    pub icon: TrayIcon<Wry>,
+    pub status: MenuItem<Wry>,
+    pub start_pause: MenuItem<Wry>,
+    pub snooze: MenuItem<Wry>,
+    pub character_fox: Option<CheckMenuItem<Wry>>,
+    pub character_spider_man: Option<CheckMenuItem<Wry>>,
+}
+
+pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
+    let status = MenuItem::with_id(app, "status", "Work ready", false, None::<&str>)?;
+    let start_pause = MenuItem::with_id(app, "start-pause", "Start work", true, None::<&str>)?;
+    let reset = MenuItem::with_id(app, "reset", "Reset", true, None::<&str>)?;
+    let snooze = MenuItem::with_id(
+        app,
+        "snooze",
+        "Snooze appearances for 1 hour",
+        true,
+        None::<&str>,
+    )?;
+    let separator_schedule = PredefinedMenuItem::separator(app)?;
+    let test_item =
+        MenuItem::with_id(app, "test-appearance", "Make an appearance", true, None::<&str>)?;
+    let test_random = if cfg!(debug_assertions) {
+        Some(MenuItem::with_id(
+            app,
+            "test-random",
+            "Make a random appearance",
+            true,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
+    let character_fox = if cfg!(debug_assertions) {
+        Some(CheckMenuItem::with_id(
+            app,
+            "character-fox",
+            "Fox",
+            true,
+            true,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
+    let character_spider_man = if cfg!(debug_assertions) {
+        Some(CheckMenuItem::with_id(
+            app,
+            "character-spider-man",
+            "Spider-Man",
+            true,
+            false,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
+    let character_menu = if let (Some(fox), Some(spider)) =
+        (character_fox.as_ref(), character_spider_man.as_ref())
+    {
+        Some(Submenu::with_id_and_items(
+            app,
+            "character",
+            "Character",
+            true,
+            &[fox as &dyn IsMenuItem<Wry>, spider as &dyn IsMenuItem<Wry>],
+        )?)
+    } else {
+        None
+    };
+    let send_away =
+        MenuItem::with_id(app, "send-away", "Send them on their way", true, None::<&str>)?;
+    let separator_app = PredefinedMenuItem::separator(app)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+
+    let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![
+        &status,
+        &start_pause,
+        &reset,
+        &snooze,
+        &separator_schedule,
+        &test_item,
+    ];
+    if let Some(item) = test_random.as_ref() {
+        items.push(item);
+    }
+    if let Some(item) = character_menu.as_ref() {
+        items.push(item);
+    }
+    items.push(&send_away);
+    items.push(&separator_app);
+    items.push(&settings);
+    items.push(&quit);
+
+    let menu = Menu::with_items(app, &items)?;
+
+    let icon = app
+        .default_window_icon()
+        .expect("bundled window icon")
+        .clone();
+
+    let tray_icon = TrayIconBuilder::with_id("aside-tray")
+        .icon(icon)
+        .tooltip("Aside — Work ready")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "start-pause" => crate::on_start_pause(app),
+            "reset" => crate::reset_timer(app),
+            "snooze" => crate::on_snooze_toggle(app),
+            "test-appearance" => {
+                let _ = crate::start_appearance(app, crate::pomodoro::TRIGGER_TRAY_TEST);
+            }
+            "test-random" => {
+                let _ = crate::start_appearance(app, crate::random::TRIGGER_RANDOM);
+            }
+            "character-fox" => crate::set_debug_character(app, crate::appearance::TEST_CHARACTER_ID),
+            "character-spider-man" => {
+                crate::set_debug_character(app, crate::appearance::DEV_CHARACTER_ID)
+            }
+            "send-away" => crate::send_away(app),
+            "settings" => crate::open_settings(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+
+    Ok(TrayHandles {
+        icon: tray_icon,
+        status,
+        start_pause,
+        snooze,
+        character_fox,
+        character_spider_man,
+    })
+}
+
+pub fn refresh_tray(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let snapshot = {
+        let pomodoro = lock(&runtime.pomodoro);
+        pomodoro.snapshot(Instant::now(), SystemTime::now())
+    };
+    let snooze_minutes = lock(&runtime.settings).snooze_minutes;
+    let tray_guard = lock(&runtime.tray);
+    let Some(tray) = tray_guard.as_ref() else {
+        return;
+    };
+
+    let start_text = match snapshot.status {
+        TimerStatus::Ready => format!("Start {}", snapshot.phase.noun().to_lowercase()),
+        TimerStatus::Running => "Pause".into(),
+        TimerStatus::Paused => "Resume".into(),
+    };
+    let snooze_text = if snapshot.snoozed {
+        "Resume appearances".into()
+    } else {
+        format_snooze_action(snooze_minutes)
+    };
+
+    let _ = tray.status.set_text(&snapshot.label);
+    let _ = tray.start_pause.set_text(&start_text);
+    let _ = tray.snooze.set_text(&snooze_text);
+    let _ = tray
+        .icon
+        .set_tooltip(Some(&format!("Aside — {}", snapshot.label)));
+}

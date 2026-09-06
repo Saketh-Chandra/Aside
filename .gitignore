@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Development-only Spider-Man model copied into the Package folder at dev time
+public/characters/spider-man/character.glb
+
+# Source GLBs are too large for Tailwind/Vite to scan or watch
+Docs/asserts/*.glb

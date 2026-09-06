@@ -1,0 +1,14 @@
+{
+  "format": 0,
+  "id": "fox",
+  "displayName": "Fox",
+  "model": "Fox.glb",
+  "animations": {
+    "idle": "Survey",
+    "walk": "Walk",
+    "talk": "Survey"
+  },
+  "dialogue": {
+    "testAppearance": "Just checking in."
+  }
+}

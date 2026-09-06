@@ -1,0 +1,17 @@
+{
+  "format": 0,
+  "id": "spider-man",
+  "displayName": "Spider-Man",
+  "model": "character.glb",
+  "animations": {
+    "idle": "Armature|hero_spiderman01_S12@idle",
+    "walk": "Armature|hero_spiderman01_S12@walk",
+    "talk": "Armature|hero_spiderman01_S12@dialog_speak"
+  },
+  "dialogue": {
+    "testAppearance": "Checking the edge."
+  },
+  "presentation": {
+    "rotateZDeg": 180
+  }
+}
