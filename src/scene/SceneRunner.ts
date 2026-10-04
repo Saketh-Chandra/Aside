@@ -10,6 +10,9 @@ export async function runScene(
     throwIfAborted(signal);
 
     switch (action.type) {
+      case "appear":
+        await character.appear(action.direction, signal);
+        break;
       case "enter":
         await character.enter(action.direction, action.durationMs, signal);
         break;

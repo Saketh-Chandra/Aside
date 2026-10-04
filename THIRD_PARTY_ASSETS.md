@@ -4,10 +4,23 @@ Record source, creator, license, attribution, and the date the license
 was last verified. Development-only assets are not part of the runtime’s
 required ship set.
 
+## Scout — Aside original
+
+- **Path:** `public/characters/scout/character.glb`
+- **Role:** Built-in Package Character
+- **Source:** `blender/scout.blend` (Blender 5.2)
+- **Credits:** Aside-owned original mesh, rig, and idle / walk / talk Clips
+- **License files:** `public/characters/scout/LICENSE.md` and `blender/LICENSE.md`
+- **Package:** `public/characters/scout/`
+- **Verified:** 2026-09-29
+- **Distribution:** Ships with Aside. No third-party mesh.
+
+Rubber Ducky was a superseded prototype Built-in Character and is not shipped.
+
 ## Fox — Khronos glTF sample
 
 - **Path:** `public/characters/fox/Fox.glb`
-- **Role:** Built-in Package Character (legal test fixture)
+- **Role:** Development-only Package Character (debug fixture)
 - **Source:** https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox
 - **Credits:**
   - Model: © 2014, PixelMannen — CC0 1.0 Universal
@@ -16,7 +29,7 @@ required ship set.
 - **License files:** `public/characters/fox/LICENSE.md`
 - **Package:** `public/characters/fox/`
 - **Verified:** 2026-09-06
-- **Distribution:** Allowed for this engine fixture. Attribution remains in-tree.
+- **Distribution:** Debug/dev only. Attribution remains in-tree.
 
 ## Spider-Man — Brand New Day (development only)
 

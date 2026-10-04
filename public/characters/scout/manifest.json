@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "id": "scout",
+  "displayName": "Scout",
+  "version": "0.1.0",
+  "author": "Aside",
+  "description": "An original checker robot who looks in, names the break, and leaves.",
+  "model": "character.glb",
+  "visit": ["walk-on"],
+  "animations": {
+    "idle": "idle",
+    "walk": "walk",
+    "talk": "talk"
+  },
+  "dialogue": {
+    "testAppearance": "Checking the edge. That's the visit.",
+    "workComplete": "Work interval's done. Take the break.",
+    "breakComplete": "Break's over. Back to it.",
+    "aside": "A short look-in. The break still counts."
+  }
+}

@@ -1,3 +1,4 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import {
   hydratePackage,
   parsePackageManifest,
@@ -6,7 +7,8 @@ import {
 
 export const PACKAGE_LOAD_TIMEOUT_MS = 20_000;
 
-export const BUILTIN_PACKAGE_ID = "fox";
+export const BUILTIN_PACKAGE_ID = "scout";
+export const FOX_PACKAGE_ID = "fox";
 export const DEVELOPMENT_PACKAGE_ID = "spider-man";
 
 export function abortSignalForLoad(signal?: AbortSignal): AbortSignal {
@@ -33,7 +35,8 @@ export function isLoadablePackage(packageId: string): boolean {
   }
 
   return (
-    packageId === DEVELOPMENT_PACKAGE_ID && developmentPackagesEnabled()
+    (packageId === FOX_PACKAGE_ID || packageId === DEVELOPMENT_PACKAGE_ID) &&
+    developmentPackagesEnabled()
   );
 }
 
@@ -41,16 +44,60 @@ export async function loadPackage(
   packageId: string,
   signal?: AbortSignal,
 ): Promise<CharacterManifest> {
-  if (!isLoadablePackage(packageId)) {
-    throw new Error(`Unknown character "${packageId}".`);
+  if (isLoadablePackage(packageId)) {
+    const response = await fetch(`/characters/${packageId}/manifest.json`, {
+      signal: abortSignalForLoad(signal),
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to load Package "${packageId}".`);
+    }
+
+    return hydratePackage(parsePackageManifest(await response.json()), packageId);
   }
 
-  const response = await fetch(`/characters/${packageId}/manifest.json`, {
-    signal: abortSignalForLoad(signal),
+  const resolved = await invoke<ImportedCharacter>("resolve_character", {
+    id: packageId,
   });
-  if (!response.ok) {
-    throw new Error(`Failed to load Package "${packageId}".`);
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
   }
 
-  return hydratePackage(parsePackageManifest(await response.json()), packageId);
+  const manifest = parsePackageManifest({
+    format: 1,
+    id: resolved.id,
+    displayName: resolved.displayName,
+    version: resolved.version,
+    author: resolved.author,
+    description: resolved.description,
+    model: resolved.model,
+    visit: resolved.visit,
+    animations: resolved.animations,
+    dialogue: resolved.dialogue ?? {},
+    presentation: resolved.presentation ?? {},
+  });
+
+  if (resolved.bundled) {
+    return hydratePackage(manifest, packageId);
+  }
+
+  if (!resolved.modelPath) {
+    throw new Error(`Imported Character "${packageId}" is missing a model path.`);
+  }
+
+  return hydratePackage(manifest, packageId, convertFileSrc(resolved.modelPath));
 }
+
+type ImportedCharacter = {
+  id: string;
+  displayName: string;
+  version: string;
+  model: string;
+  modelPath?: string | null;
+  bundled: boolean;
+  author?: string;
+  description?: string;
+  visit: CharacterManifest["visit"];
+  animations: CharacterManifest["animations"];
+  dialogue?: CharacterManifest["dialogue"];
+  presentation?: CharacterManifest["presentation"];
+};

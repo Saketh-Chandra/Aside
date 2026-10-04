@@ -5,6 +5,10 @@ import { wait } from "./wait";
 
 function createRecordingCharacter(log: string[]): SceneCharacter {
   return {
+    async appear(direction, signal) {
+      log.push(`appear:${direction}`);
+      await wait(1, signal);
+    },
     async enter(direction, durationMs, signal) {
       log.push(`enter:${direction}`);
       await wait(durationMs, signal);
@@ -51,5 +55,18 @@ describe("scene runner", () => {
       name: "AbortError",
     });
     expect(log).toEqual(["enter:right", "speak:Just checking in."]);
+  });
+
+  test("runs appear then speak for an in-place visit", async () => {
+    const log: string[] = [];
+    await runScene(
+      [
+        { type: "appear", direction: "left" },
+        { type: "speak", text: "Already here.", durationMs: 20 },
+      ],
+      createRecordingCharacter(log),
+      new AbortController().signal,
+    );
+    expect(log).toEqual(["appear:left", "speak:Already here."]);
   });
 });

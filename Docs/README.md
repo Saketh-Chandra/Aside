@@ -101,6 +101,9 @@ Calendar, and other integrations.
 -   `ARCHITECTURE_DECISIONS.md` --- architecture decisions
 -   `ASIDE_BRAND_CONTEXT.md` --- meaning and philosophy behind the name
 -   `ASIDE_NAMING_SYSTEM.md` --- product and code vocabulary
+-   `CHARACTER_PACKAGE_FORMAT_1.md` --- version-matched Character Package
+    authoring, validation, Import, and management contract
+-   `CHARACTER_PACKAGE_FORMAT_0.md` --- superseded Format `0` contract
 -   `THIRD_PARTY_ASSETS.md` --- licenses and attribution for bundled
     assets
 

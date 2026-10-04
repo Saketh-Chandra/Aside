@@ -1,8 +1,10 @@
 {
-  "format": 0,
+  "format": 1,
   "id": "fox",
   "displayName": "Fox",
+  "version": "0.1.0",
   "model": "Fox.glb",
+  "visit": ["walk-on"],
   "animations": {
     "idle": "Survey",
     "walk": "Walk",

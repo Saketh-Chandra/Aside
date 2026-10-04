@@ -22,24 +22,52 @@ event
 The scripted sequence performed during an appearance.
 _Avoid_: animation playlist, encounter script, notification template
 
+**Capability**:
+An Aside-owned requirement for an Appearance. The Package declares the Scene variants that can meet it, and Aside selects one of those variants.
+_Avoid_: Action, Fallback, behavior, plugin
+
+**Scene variant**:
+An Aside-owned way of performing a Capability.
+_Avoid_: Scene, Action, Clip
+
 **Character**:
-The performer in the scene.
-_Avoid_: avatar, NPC, mascot, pet, model (in user-facing copy)
+The performer in the scene that people create, import, and experience. A Character is represented on disk by exactly one Package, but is not the Package itself.
+_Avoid_: avatar, NPC, mascot, pet, model (in user-facing copy), Package
+
+**Built-in Character**:
+The Aside-owned Character that always ships, stays enabled, and becomes Selected when the previous selection is unavailable.
+_Avoid_: Fox (as the type), default Character, fallback Package, mascot
+
+**Selected Character**:
+The one enabled Character that performs every Appearance. Other enabled Characters are available for selection; the Built-in Character is selected whenever the previous selection becomes unavailable.
+_Avoid_: active Package, default Character, random cast
 
 **Package**:
-A versioned on-disk folder that supplies exactly one Character: Manifest plus assets.
+A versioned, portable on-disk folder that represents exactly one Character: Manifest plus assets. Use Character Package in technical authoring, import validation, and diagnostics; ordinary product language may simply say Character.
 _Avoid_: plugin, bundle, mod, skin, pack (as a multi-character unit)
 
+**Package Version**:
+The semantic version of one Character Package release. It identifies changes to that Character's content and is distinct from Manifest Format.
+_Avoid_: Manifest Format, app version
+
+**Import**:
+Validate a user-chosen Character Package and install an independent Aside-managed copy. A successful Import enables and selects its Character without starting an Appearance; the source folder remains untouched and unlinked.
+_Avoid_: open, link, register, duplicate Reload
+
 **Manifest**:
-The Package's declaration of Character identity, assets, Action-to-Clip mappings, optional static dialogue, and optional Presentation.
+The Package's declaration of Character identity, assets, the Scene variants that can meet each Capability, Action-to-Clip mappings, optional static dialogue, and optional Presentation.
 _Avoid_: metadata, config, character.json (as a type)
+
+**Manifest Format**:
+The integer compatibility generation of the Package contract. Manifest Format is not the Package Version.
+_Avoid_: Package Version, schema version (in creator-facing language)
 
 **Presentation**:
 The Package's standing orientation of the Character in the overlay.
 _Avoid_: transform, camera fix, engine orientation, up-axis (as an engine setting)
 
 **Action**:
-An Aside-normalized performance verb the Scene requests, such as idle, walk, or talk. Action idle is the resting performance during an Appearance, not the Idle phase.
+An Aside-normalized performance verb the Scene requests, such as idle, walk, or talk. `walk` is the travel verb played while Aside moves the Character; its Clip may be a walk, a swing, or another in-place performance. Action idle is the resting performance during an Appearance, not the Idle phase.
 _Avoid_: capability, animation, clip (Clip is the asset name), Idle (the Appearance phase)
 
 **Clip**:
@@ -47,8 +75,20 @@ The animation name inside the Character's model asset.
 _Avoid_: action, track, animation (as a type)
 
 **Fallback**:
-Playing the idle Clip when another Action's mapped Clip is absent from the model. If the idle Clip is also absent, the Appearance fails.
+Playing the idle Clip when the selected Scene variant requests an Action whose mapped Clip is absent. A missing idle Clip fails the Appearance.
 _Avoid_: capability fallback, degrade, substitute
+
+**Disable**:
+Keep an imported Package installed and listed while making its Character ineligible for future Appearances. An active Appearance may finish; if the disabled Character was selected, the Built-in Character becomes selected.
+_Avoid_: Pause, Snooze, Remove, delete
+
+**Remove**:
+Delete an imported Package from Aside while leaving the folder it was imported from untouched. Removing a selected Character selects the Built-in Character instead.
+_Avoid_: Disable, uninstall source files
+
+**Reload**:
+Replace an imported Package from a user-chosen folder with the same Package ID. Aside replaces its installed copy only after the replacement passes validation; failure preserves the installed Package.
+_Avoid_: duplicate Import, refresh, retained source link
 
 **Idle**:
 The Appearance phase when no visit is in progress.
@@ -100,7 +140,9 @@ Casual synonym for an appearance in copy. Not a code type.
 ``` text
 Trigger (cue)
    ↓
-Scene
+Capability (Aside selects the requirement)
+   ↓
+Scene variant (Aside selects one the Package listed)
    ↓
 Appearance
    ↓
@@ -116,9 +158,10 @@ Appearance
   -> exit
 ```
 
-This is conceptual. Not every word needs a type. Do not insert
-Encounter, overlay, renderer, or Capability into this chain. Packages
-supply the Character; they do not own Scenes, Triggers, or schedules.
+This is conceptual. Not every word needs a type. Capability and the
+Scene variant are Aside-owned. Do not insert Encounter, overlay, or
+renderer into this chain. Packages supply the Character and list the
+variants they can perform; they do not own Scenes, Triggers, or schedules.
 
 ## Audience language
 

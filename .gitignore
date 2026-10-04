@@ -28,3 +28,10 @@ public/characters/spider-man/character.glb
 
 # Source GLBs are too large for Tailwind/Vite to scan or watch
 Docs/asserts/*.glb
+
+# Characters folder is a local test folder for the characters
+.characters
+
+# Blender working previews and autosaves; keep rubber-ducky.blend
+blender/*.png
+blender/*.blend1

@@ -9,6 +9,8 @@ use serde::{de::DeserializeOwned, Serialize};
 pub const SETTINGS_FILE: &str = "settings.json";
 pub const TIMER_STATE_FILE: &str = "timer-state.json";
 pub const RANDOM_STATE_FILE: &str = "random-state.json";
+pub const CHARACTER_STATE_FILE: &str = "character-state.json";
+pub const CHARACTERS_DIR: &str = "characters";
 
 #[derive(Debug)]
 pub enum PersistError {
@@ -49,6 +51,14 @@ pub fn timer_state_path(data_dir: &Path) -> PathBuf {
 
 pub fn random_state_path(data_dir: &Path) -> PathBuf {
     data_dir.join(RANDOM_STATE_FILE)
+}
+
+pub fn character_state_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(CHARACTER_STATE_FILE)
+}
+
+pub fn characters_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join(CHARACTERS_DIR)
 }
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, PersistError> {

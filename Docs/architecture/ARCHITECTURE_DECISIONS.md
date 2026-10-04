@@ -265,6 +265,78 @@ Fox omits Presentation. Hide leftover Package props; do not retarget the camera.
 
 ------------------------------------------------------------------------
 
+## ADR-014 --- Managed Character Package Import
+
+Status: Accepted
+
+Standalone record: [`../adr/0014-managed-character-package-import.md`](../adr/0014-managed-character-package-import.md)
+
+### Decision
+
+Windows folder Import uses one reusable Rust validator, stages a strict data-only Package, then installs an independent copy at `<app-data>/characters/<id>/`. Installed folders are inventory truth; a small state file owns selection and disabled IDs. Tauri's asset protocol exposes only the managed characters directory to the Appearance WebView.
+
+### Reason
+
+Runtime loading from the user's source would retain permissions and make Appearances depend on that folder. Duplicate validator implementations would drift, while IPC transfer or a custom URI protocol would add a second file-serving layer.
+
+### Consequence
+
+Duplicate IDs fail. Reload is the explicit same-ID atomic replacement path; Remove deletes only Aside's copy. Settings lists the complete cast and manages selection, Enable/Disable, Reload, Remove, diagnostics, and Show in Explorer. The same validator can back a later CLI without adding that CLI to this slice. Fox-as-built-in fallback is superseded by ADR-016 once Scout ships.
+
+------------------------------------------------------------------------
+
+## ADR-015 --- Rubber Ducky is the Built-in Character
+
+Status: Superseded by ADR-016
+
+Standalone record: [`../adr/0015-rubber-ducky-built-in-character.md`](../adr/0015-rubber-ducky-built-in-character.md)
+
+### Decision
+
+The shippable Built-in Character was an Aside-owned rubber duck (`rubber-ducky`). Replaced by Scout.
+
+------------------------------------------------------------------------
+
+## ADR-016 --- Scout is the Built-in Character
+
+Status: Accepted
+
+Standalone record: [`../adr/0016-scout-built-in-character.md`](../adr/0016-scout-built-in-character.md)
+
+### Decision
+
+The shippable Built-in Character is an Aside-owned original robot (`scout`). Fox becomes a debug fixture like Spider-Man.
+
+### Reason
+
+Fox is a Khronos fixture. A duck was the wrong overlay read. Scout is a simple cream biped with a visor and one red stripe: original, overlay-readable, and modelable in Blender without copying WALL-E or a tutorial mesh.
+
+### Consequence
+
+Author in Blender from `Docs/research/scout-reference.jpg`. Real idle / walk / talk Clips. Scout is the Built-in fallback; Fox is debug-only. Do not ship Mixamo clips.
+
+------------------------------------------------------------------------
+
+## ADR-017 --- Aside selects a published Scene variant
+
+Status: Accepted
+
+Standalone record: [`../adr/0017-capability-selects-scene-variant.md`](../adr/0017-capability-selects-scene-variant.md)
+
+### Decision
+
+A Capability is an Aside-owned requirement. The Package lists the Scene variants that can meet it, and Aside selects one. The first Capability is `visit`, with variants `walk-on` and `in-place`. Aside prefers `walk-on` when it is listed and valid. Manifest Format `1` replaces Format `0`.
+
+### Reason
+
+One Scene for every Character cannot tell a swing, a walk, and a still visit apart without either Package-owned Scenes or a Clip per fantasy. Publishing the beats, and letting the Clip wear the costume, keeps Triggers, the Stage, and Send away in Aside.
+
+### Consequence
+
+Format `1` requires a `visit` list. `idle` and `talk` stay required mappings. `walk` is required only for `walk-on`, and it means the in-place Clip played while Aside moves the Character. Import checks those Clips. A missing talk Clip still plays idle. Playback does not switch variants. Agents author Packages against published variants only.
+
+------------------------------------------------------------------------
+
 ### O-001 --- Keep WebView alive vs recreate
 
 Needs more measurement (macOS, first-frame latency, GPU process).

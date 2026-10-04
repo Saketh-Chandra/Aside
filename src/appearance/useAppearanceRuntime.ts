@@ -98,6 +98,7 @@ export function useAppearanceRuntime(
         await runScene(
           sceneFor(trigger, manifest, stage),
           {
+            appear: (direction, signal) => controller.appear(direction, signal),
             enter: (direction, durationMs, signal) =>
               controller.enter(direction, durationMs, signal),
             speak: (text, durationMs, signal) =>

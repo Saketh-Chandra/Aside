@@ -1,4 +1,5 @@
 mod appearance;
+mod character;
 mod overlay;
 mod persist;
 mod pomodoro;
@@ -18,7 +19,7 @@ use appearance::{
     DEV_CHARACTER_ID, TEST_CHARACTER_ID,
 };
 use chrono::Utc;
-use persist::{random_state_path, settings_path, timer_state_path, write_json};
+use persist::{character_state_path, random_state_path, settings_path, timer_state_path, write_json};
 use pomodoro::{Pomodoro, TimerSnapshot, TimerState, TimerStatus};
 use rand::Rng;
 use random::{local_offset, Constraints, RandomSchedule, RandomState, RandomTick, TRIGGER_RANDOM};
@@ -49,6 +50,9 @@ pub(crate) struct Runtime {
     settings_ready: Mutex<bool>,
     settings_open_requested: Mutex<bool>,
     character_id: Mutex<String>,
+    character_state: Mutex<character::CharacterState>,
+    pending_package_op: Mutex<Option<character::PendingPackageOp>>,
+    package_lock: Mutex<()>,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -158,18 +162,8 @@ pub(crate) fn set_debug_character(app: &AppHandle, character_id: &str) {
     if character_id != TEST_CHARACTER_ID && character_id != DEV_CHARACTER_ID {
         return;
     }
-
-    let runtime = app.state::<Runtime>();
-    *lock(&runtime.character_id) = character_id.to_string();
-    let tray_guard = lock(&runtime.tray);
-    let Some(tray) = tray_guard.as_ref() else {
-        return;
-    };
-    if let Some(fox) = tray.character_fox.as_ref() {
-        let _ = fox.set_checked(character_id == TEST_CHARACTER_ID);
-    }
-    if let Some(spider) = tray.character_spider_man.as_ref() {
-        let _ = spider.set_checked(character_id == DEV_CHARACTER_ID);
+    if let Err(error) = character::select_character_id(app, character_id) {
+        eprintln!("failed to select debug character: {error}");
     }
 }
 
@@ -217,6 +211,7 @@ fn start_cancel_watchdog(app: AppHandle, appearance_id: String) {
         if should_hide {
             eprintln!("appearance {appearance_id} cancel watchdog force-hid the overlay");
             hide_overlay(&app);
+            character::apply_pending_package_ops(&app);
             try_dispatch(&app);
         }
     });
@@ -231,6 +226,7 @@ fn apply_terminal_report(
     let effect = lock(&runtime.appearance).report(&appearance_id, outcome);
     if effect == TerminalEffect::ReturnedToIdle {
         hide_overlay(app);
+        character::apply_pending_package_ops(app);
         try_dispatch(app);
     }
     Ok(())
@@ -373,7 +369,7 @@ fn spawn_ticker(app: AppHandle) {
 fn create_settings_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("Aside settings")
-        .inner_size(440.0, 640.0)
+        .inner_size(500.0, 760.0)
         .resizable(false)
         .maximizable(false)
         .visible(false)
@@ -494,13 +490,19 @@ fn settings_ready(app: AppHandle) {
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            let characters_root = character::prepare_characters_dir(&data_dir);
+            if let Err(error) = app.asset_protocol_scope().allow_directory(&characters_root, true) {
+                eprintln!("failed to scope the asset protocol to managed characters: {error}");
+            }
 
             let settings = load_settings(&data_dir);
             let pomodoro = load_pomodoro(&data_dir);
             let random = load_random(&data_dir, &settings);
+            let character_state = character::load_state(&character_state_path(&data_dir));
 
             app.manage(Runtime {
                 appearance: Mutex::new(AppearanceSession::new()),
@@ -511,17 +513,27 @@ pub fn run() {
                 tray: Mutex::new(None),
                 settings_ready: Mutex::new(false),
                 settings_open_requested: Mutex::new(false),
-                character_id: Mutex::new(TEST_CHARACTER_ID.to_string()),
+                character_id: Mutex::new(character_state.selected_id.clone()),
+                character_state: Mutex::new(character_state),
+                pending_package_op: Mutex::new(None),
+                package_lock: Mutex::new(()),
             });
 
             let runtime = app.state::<Runtime>();
             persist_timer(&runtime, lock(&runtime.pomodoro).state());
             persist_settings(&runtime, &lock(&runtime.settings));
             persist_random(&runtime, lock(&runtime.random).state());
+            let character_state = lock(&runtime.character_state).clone();
+            write_json(
+                &character_state_path(&runtime.data_dir),
+                &character_state,
+            )
+            .unwrap_or_else(|error| eprintln!("failed to persist character state: {error}"));
 
             let tray = tray::build_tray(app)?;
             *lock(&runtime.tray) = Some(tray);
             drop(runtime);
+            let _ = character::sync_selected_character(app.handle());
 
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_ignore_cursor_events(true);
@@ -540,7 +552,16 @@ pub fn run() {
             get_settings,
             save_settings,
             get_timer_snapshot,
-            settings_ready
+            settings_ready,
+            character::get_character_inventory,
+            character::import_character,
+            character::reload_character,
+            character::remove_character,
+            character::set_character_enabled,
+            character::select_character,
+            character::reveal_character,
+            character::open_package_format_docs,
+            character::resolve_character
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

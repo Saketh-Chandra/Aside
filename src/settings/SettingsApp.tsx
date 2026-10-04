@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "@/components/ui/button";
-import { loadSettings, loadTimerSnapshot, reportSettingsReady, saveSettings } from "./ipc";
+import { loadSettings, loadTimerSnapshot, loadCharacterInventory, reportSettingsReady, saveSettings } from "./ipc";
+import { CharactersSection } from "./CharactersSection";
 import { timerSnapshotSchema, type TimerSnapshot } from "./schema";
+import { characterInventorySchema, type CharacterInventory } from "./characters";
 
 type FormState = {
   workMinutes: string;
@@ -34,6 +36,7 @@ export function SettingsApp() {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saved, setSaved] = useState<FormState>(emptyForm);
   const [snapshot, setSnapshot] = useState<TimerSnapshot | null>(null);
+  const [inventory, setInventory] = useState<CharacterInventory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -45,9 +48,10 @@ export function SettingsApp() {
 
     async function load() {
       try {
-        const [settings, status] = await Promise.all([
+        const [settings, status, characters] = await Promise.all([
           loadSettings(),
           loadTimerSnapshot(),
+          loadCharacterInventory(),
         ]);
         if (cancelled) {
           return;
@@ -56,6 +60,7 @@ export function SettingsApp() {
         setForm(next);
         setSaved(next);
         setSnapshot(status);
+        setInventory(characters);
       } catch (loadError) {
         if (!cancelled) {
           setError(messageOf(loadError));
@@ -94,9 +99,24 @@ export function SettingsApp() {
       unlisten = fn;
     });
 
+    let unlistenCharacters: (() => void) | undefined;
+    void listen("characters://inventory", (event) => {
+      const parsed = characterInventorySchema.safeParse(event.payload);
+      if (parsed.success) {
+        setInventory(parsed.data);
+      }
+    }).then((fn) => {
+      if (cleaned) {
+        fn();
+        return;
+      }
+      unlistenCharacters = fn;
+    });
+
     return () => {
       cleaned = true;
       unlisten?.();
+      unlistenCharacters?.();
     };
   }, []);
 
@@ -140,6 +160,13 @@ export function SettingsApp() {
             Timer durations apply to the next Start. Random visits skip Work and never queue.
           </p>
         </header>
+
+        <CharactersSection
+          inventory={inventory}
+          onInventory={setInventory}
+          onNotice={setNotice}
+          onError={setError}
+        />
 
         <section className="space-y-4">
           <Field

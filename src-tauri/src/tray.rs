@@ -180,3 +180,17 @@ pub fn refresh_tray(app: &AppHandle) {
         .icon
         .set_tooltip(Some(&format!("Aside — {}", snapshot.label)));
 }
+
+pub fn sync_character_checks(app: &AppHandle, selected_id: &str) {
+    let runtime = app.state::<Runtime>();
+    let tray_guard = lock(&runtime.tray);
+    let Some(tray) = tray_guard.as_ref() else {
+        return;
+    };
+    if let Some(fox) = tray.character_fox.as_ref() {
+        let _ = fox.set_checked(selected_id == crate::appearance::TEST_CHARACTER_ID);
+    }
+    if let Some(spider) = tray.character_spider_man.as_ref() {
+        let _ = spider.set_checked(selected_id == crate::appearance::DEV_CHARACTER_ID);
+    }
+}

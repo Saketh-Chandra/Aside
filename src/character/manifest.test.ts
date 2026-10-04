@@ -3,16 +3,43 @@ import {
   packageFromData,
   parsePackageManifest,
   resolveClip,
+  selectVisitVariant,
 } from "./manifest";
 
 const foxPath = "public/characters/fox/manifest.json";
+const scoutPath = "public/characters/scout/manifest.json";
 const spiderPath = "public/characters/spider-man/manifest.json";
 
+const walkOn = {
+  format: 1,
+  id: "fox",
+  displayName: "Fox",
+  version: "0.1.0",
+  model: "Fox.glb",
+  visit: ["walk-on"],
+  animations: { idle: "Survey", walk: "Walk", talk: "Survey" },
+} as const;
+
 describe("package manifest", () => {
+  test("loads the Scout Package from disk", async () => {
+    const scout = packageFromData(await Bun.file(scoutPath).json(), "scout");
+    expect(scout.id).toBe("scout");
+    expect(scout.format).toBe(1);
+    expect(scout.visit).toEqual(["walk-on"]);
+    expect(scout.displayName).toBe("Scout");
+    expect(scout.modelUrl).toBe("/characters/scout/character.glb");
+    expect(scout.animations).toEqual({
+      idle: "idle",
+      walk: "walk",
+      talk: "talk",
+    });
+  });
+
   test("loads the Fox Package from disk", async () => {
     const fox = packageFromData(await Bun.file(foxPath).json(), "fox");
     expect(fox.id).toBe("fox");
-    expect(fox.format).toBe(0);
+    expect(fox.format).toBe(1);
+    expect(fox.visit).toEqual(["walk-on"]);
     expect(fox.modelUrl).toBe("/characters/fox/Fox.glb");
     expect(fox.animations.walk).toBe("Walk");
   });
@@ -23,8 +50,28 @@ describe("package manifest", () => {
       "spider-man",
     );
     expect(spider.id).toBe("spider-man");
+    expect(spider.visit).toEqual(["walk-on"]);
     expect(spider.modelUrl).toBe("/characters/spider-man/character.glb");
     expect(spider.presentation.rotateZDeg).toBe(180);
+  });
+
+  test("accepts an in-place Package without a walk mapping", () => {
+    const still = parsePackageManifest({
+      format: 1,
+      id: "still-bot",
+      displayName: "Still Bot",
+      version: "0.1.0",
+      model: "character.glb",
+      visit: ["in-place"],
+      animations: { idle: "Idle", talk: "Talk" },
+    });
+    expect(still.visit).toEqual(["in-place"]);
+    expect(still.animations.walk).toBeUndefined();
+  });
+
+  test("prefers walk-on when both variants are listed", () => {
+    expect(selectVisitVariant(["in-place", "walk-on"])).toBe("walk-on");
+    expect(selectVisitVariant(["in-place"])).toBe("in-place");
   });
 
   test("rejects a folder that does not match the Manifest id", async () => {
@@ -32,13 +79,41 @@ describe("package manifest", () => {
     expect(() => packageFromData(foxJson, "spider-man")).toThrow(/does not match/);
   });
 
+  test("rejects Format 0", () => {
+    expect(() =>
+      parsePackageManifest({
+        format: 0,
+        id: "fox",
+        displayName: "Fox",
+        version: "0.1.0",
+        model: "Fox.glb",
+        animations: { idle: "Survey", walk: "Walk", talk: "Survey" },
+      }),
+    ).toThrow();
+  });
+
   test("rejects a missing format", () => {
     expect(() =>
       parsePackageManifest({
         id: "fox",
         displayName: "Fox",
+        version: "0.1.0",
         model: "Fox.glb",
+        visit: ["walk-on"],
         animations: { idle: "Survey", walk: "Walk", talk: "Survey" },
+      }),
+    ).toThrow();
+  });
+
+  test("rejects a missing Package version", () => {
+    expect(() => parsePackageManifest({ ...walkOn, version: undefined })).toThrow();
+  });
+
+  test("rejects an unknown Manifest field", () => {
+    expect(() =>
+      parsePackageManifest({
+        ...walkOn,
+        capability: true,
       }),
     ).toThrow();
   });
@@ -46,25 +121,32 @@ describe("package manifest", () => {
   test("rejects a model path that leaves the Package folder", () => {
     expect(() =>
       parsePackageManifest({
-        format: 0,
-        id: "fox",
-        displayName: "Fox",
+        ...walkOn,
         model: "../secret.glb",
-        animations: { idle: "Survey", walk: "Walk", talk: "Survey" },
       }),
     ).toThrow();
   });
 
-  test("rejects missing Action keys", () => {
+  test("rejects walk-on without a walk mapping", () => {
     expect(() =>
       parsePackageManifest({
-        format: 0,
-        id: "fox",
-        displayName: "Fox",
-        model: "Fox.glb",
-        animations: { idle: "Survey", walk: "" },
+        ...walkOn,
+        animations: { idle: "Survey", talk: "Survey" },
       }),
     ).toThrow();
+  });
+
+  test("rejects a walk mapping on an in-place-only Package", () => {
+    expect(() =>
+      parsePackageManifest({
+        ...walkOn,
+        visit: ["in-place"],
+      }),
+    ).toThrow();
+  });
+
+  test("rejects an empty visit list", () => {
+    expect(() => parsePackageManifest({ ...walkOn, visit: [] })).toThrow();
   });
 });
 
@@ -78,13 +160,23 @@ describe("resolveClip", () => {
     expect(resolveClip(fox, "walk", ["Survey", "Walk", "Run"])).toBe("Walk");
   });
 
-  test("falls back to the idle Clip when another Action's Clip is missing", () => {
-    expect(resolveClip(fox, "walk", ["Survey", "Run"])).toBe("Survey");
+  test("falls back to the idle Clip only for a missing talk Clip", () => {
     expect(resolveClip(fox, "talk", ["Survey"])).toBe("Survey");
+    expect(() => resolveClip(fox, "walk", ["Survey", "Run"])).toThrow(/Walk/);
   });
 
   test("fails when the idle Clip is missing", () => {
     expect(() => resolveClip(fox, "idle", ["Walk", "Run"])).toThrow(/Survey/);
     expect(() => resolveClip(fox, "walk", ["Run"])).toThrow(/Walk/);
+  });
+
+  test("fails when walk is requested without a mapping", () => {
+    expect(() =>
+      resolveClip(
+        { id: "still", animations: { idle: "Idle", talk: "Talk" } },
+        "walk",
+        ["Idle", "Talk"],
+      ),
+    ).toThrow(/no Clip mapped/);
   });
 });

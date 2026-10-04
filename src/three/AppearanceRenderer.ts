@@ -243,9 +243,9 @@ export class AppearanceRenderer {
     this.camera.position.set(3.2, 1.5, 4.2);
     this.camera.lookAt(0, 1, 0);
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x243044, 2.5));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x243044, 1.15));
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 4);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
     keyLight.position.set(3, 5, 4);
     this.scene.add(keyLight);
 

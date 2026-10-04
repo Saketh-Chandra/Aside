@@ -6,7 +6,7 @@ import {
 } from "./loadPackage";
 
 describe("loadable packages", () => {
-  test("Fox is always loadable", () => {
+  test("Scout is always loadable", () => {
     expect(isLoadablePackage(BUILTIN_PACKAGE_ID)).toBe(true);
   });
 
@@ -14,11 +14,11 @@ describe("loadable packages", () => {
     expect(isLoadablePackage("unknown")).toBe(false);
   });
 
-  test("Spider-Man is only loadable when development Packages are enabled", () => {
-    const allowed = isLoadablePackage(DEVELOPMENT_PACKAGE_ID);
+  test("Fox and Spider-Man are only loadable when development Packages are enabled", () => {
     const debug =
       import.meta.env.DEV === true ||
       import.meta.env.TAURI_ENV_DEBUG === "true";
-    expect(allowed).toBe(debug);
+    expect(isLoadablePackage("fox")).toBe(debug);
+    expect(isLoadablePackage(DEVELOPMENT_PACKAGE_ID)).toBe(debug);
   });
 });

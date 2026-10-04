@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { characterInventorySchema } from "./characters";
 import { settingsInputSchema, timerSnapshotSchema } from "./schema";
 
 describe("settings schema", () => {
@@ -51,5 +52,31 @@ describe("settings schema", () => {
         randomDailyCap: 6,
       }).label,
     ).toBe("Work ready");
+  });
+
+  test("accepts a character inventory with Scout selected", () => {
+    expect(
+      characterInventorySchema.parse({
+        selectedId: "scout",
+        pending: null,
+        characters: [
+          {
+            id: "scout",
+            displayName: "Scout",
+            version: "0.1.0",
+            author: "Aside",
+            description: "An original checker robot.",
+            source: "builtin",
+            enabled: true,
+            selected: true,
+            available: true,
+            installedPath: null,
+            modelPath: null,
+            model: "character.glb",
+            diagnostics: [],
+          },
+        ],
+      }).selectedId,
+    ).toBe("scout");
   });
 });

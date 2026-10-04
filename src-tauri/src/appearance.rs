@@ -67,6 +67,7 @@ pub struct AppearanceSession {
     phase: Phase,
     appearance_id: Option<String>,
     trigger: Option<String>,
+    character_id: Option<String>,
     overlay_ready: bool,
     next_seq: u64,
 }
@@ -83,6 +84,7 @@ impl AppearanceSession {
             phase: Phase::Idle,
             appearance_id: None,
             trigger: None,
+            character_id: None,
             overlay_ready: false,
             next_seq: 0,
         }
@@ -110,6 +112,10 @@ impl AppearanceSession {
         self.trigger.as_deref()
     }
 
+    pub fn active_character_id(&self) -> Option<&str> {
+        self.character_id.as_deref()
+    }
+
     pub fn mark_overlay_ready(&mut self) {
         self.overlay_ready = true;
     }
@@ -129,6 +135,7 @@ impl AppearanceSession {
         self.phase = Phase::Presenting;
         self.appearance_id = Some(appearance_id.clone());
         self.trigger = Some(trigger.to_string());
+        self.character_id = Some(character_id.to_string());
 
         Some(AppearanceStart {
             appearance_id,
@@ -175,6 +182,7 @@ impl AppearanceSession {
         self.phase = Phase::Idle;
         self.appearance_id = None;
         self.trigger = None;
+        self.character_id = None;
     }
 }
 
