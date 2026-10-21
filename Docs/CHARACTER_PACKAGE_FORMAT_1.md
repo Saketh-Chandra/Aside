@@ -2,6 +2,8 @@
 
 Status: accepted. This is the version-matched technical contract Aside ships. [ADR-0017](adr/0017-capability-selects-scene-variant.md) replaced Format `0`.
 
+[ADR-0018](adr/0018-settings-authored-package-and-line-catalog.md) records a later Settings authoring path and a Line catalog. Dialogue lists belong to Manifest Format `2`. Format `1` remains this contract until that work is built.
+
 Ordinary product language says “Create a Character” and “Import a Character”; authoring tools, diagnostics, and this specification use **Character Package**.
 
 ## Scope

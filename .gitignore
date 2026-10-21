@@ -35,3 +35,5 @@ Docs/asserts/*.glb
 # Blender working previews and autosaves; keep rubber-ducky.blend
 blender/*.png
 blender/*.blend1
+
+*.csv

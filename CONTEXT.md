@@ -44,13 +44,29 @@ _Avoid_: plugin, bundle, mod, skin, pack (as a multi-character unit)
 The semantic version of one Character Package release. It identifies changes to that Character's content and is distinct from Manifest Format.
 _Avoid_: Manifest Format, app version
 
+**Package ID**:
+The unique identity of one Package, separate from the name people see. Two Characters may share words in their names when their Package IDs differ. A reserved Package ID cannot be taken.
+_Avoid_: display name, Character name, generic name
+
 **Import**:
 Validate a user-chosen Character Package and install an independent Aside-managed copy. A successful Import enables and selects its Character without starting an Appearance; the source folder remains untouched and unlinked.
 _Avoid_: open, link, register, duplicate Reload
 
 **Manifest**:
-The Package's declaration of Character identity, assets, the Scene variants that can meet each Capability, Action-to-Clip mappings, optional static dialogue, and optional Presentation.
+The Package's declaration of Character identity, assets, the Scene variants that can meet each Capability, Action-to-Clip mappings, optional Dialogue, and optional Presentation.
 _Avoid_: metadata, config, character.json (as a type)
+
+**Dialogue**:
+The Character's own sentences for a Trigger. Each Trigger key holds one or more lines. When Dialogue for the Trigger that started the Appearance has a line, Aside chooses one of those lines. A matching Tag replaces that key's general lines for the visit.
+_Avoid_: catalog, script, subtitle, chat
+
+**Line catalog**:
+Aside-owned sentences shipped with the app. Each sentence is tagged for a Trigger and may carry a Tag. A visit uses the Line catalog only when that Character's Dialogue has no line for the Trigger. Sentences someone adds join the same catalog.
+_Avoid_: database, semantic search, Dialogue, chat
+
+**Tag**:
+A fact Aside already records that narrows the lines of one Trigger. The most specific matching Tag replaces that Trigger's general lines for the visit.
+_Avoid_: keyword, Trigger, Dialogue key
 
 **Manifest Format**:
 The integer compatibility generation of the Package contract. Manifest Format is not the Package Version.
@@ -105,6 +121,10 @@ _Avoid_: session, focus timer, frontend timer
 **Work**:
 The focused interval of a Pomodoro cycle.
 _Avoid_: session, pomodoro (as a phase name)
+
+**Long Work**:
+A finished Work interval of at least 50 minutes. Long Work is a Tag on the Work-completion Trigger.
+_Avoid_: time at the desk, a Dialogue key
 
 **Break**:
 The rest interval that follows a completed Work.

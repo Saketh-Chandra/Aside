@@ -337,6 +337,26 @@ Format `1` requires a `visit` list. `idle` and `talk` stay required mappings. `w
 
 ------------------------------------------------------------------------
 
+## ADR-018 --- Settings can author a Package; the Line catalog speaks when Dialogue is empty
+
+Status: Accepted. Not the alpha slice.
+
+Standalone record: [`../adr/0018-settings-authored-package-and-line-catalog.md`](../adr/0018-settings-authored-package-and-line-catalog.md)
+
+### Decision
+
+Settings can create a Package from a GLB. The person assigns idle, talk, and the entrance Clip, and chooses `walk-on` or `in-place`. The entrance Clip may be a walk, a fly, or a swing. Aside writes the Package with empty Dialogue and Import installs it. The Line catalog speaks until that Character has Dialogue for the Trigger. Dialogue lists are Format `2`. Format `1` remains the contract until this is built.
+
+### Reason
+
+A finished folder is the wrong first step for someone who has a model and does not know Clip names. A shipped, tagged list of sentences varies the visit without a model call, a search index, or a new Trigger.
+
+### Consequence
+
+The Package ID comes from the whole display name. Reserved ids stay `scout`, `fox`, and `spider-man`. An edit that keeps the Package ID asks with an Alert Dialog before replacing Aside's copy. Long Work is a finished Work interval of at least 50 minutes and narrows `workComplete` only. Folder Import stays. Chains of Scenes, other travel paths, desk-time tracking, on-device generation, and the AI harness stay later.
+
+------------------------------------------------------------------------
+
 ### O-001 --- Keep WebView alive vs recreate
 
 Needs more measurement (macOS, first-frame latency, GPU process).
