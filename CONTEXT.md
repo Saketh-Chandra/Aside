@@ -104,6 +104,10 @@ _Avoid_: duplicate Import, refresh, retained source link
 The cue that may start an Appearance, such as a Pomodoro completion or a tray test.
 _Avoid_: notification event, overlay event, renderer event
 
+**Missed Appearance**:
+A Trigger that produced no visible visit because the Character was not on the Stage in time. The Trigger still occurred.
+_Avoid_: Snooze, failed Appearance, skipped visit
+
 **Pending Completion**:
 At most one expiring Pomodoro completion Trigger waiting to become an Appearance.
 _Avoid_: queue, backlog, notification history

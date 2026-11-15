@@ -1,5 +1,7 @@
 mod appearance;
 mod character;
+pub mod control;
+mod diag;
 mod overlay;
 mod persist;
 mod pomodoro;
@@ -433,6 +435,7 @@ fn overlay_ready(app: AppHandle) {
     let runtime = app.state::<Runtime>();
     lock(&runtime.appearance).mark_overlay_ready();
     try_dispatch(&app);
+    control::flush_pending(&app);
 }
 
 #[tauri::command]
@@ -448,6 +451,12 @@ fn appearance_cancelled(appearance_id: String, app: AppHandle) -> Result<(), Str
 #[tauri::command]
 fn appearance_failed(appearance_id: String, message: String, app: AppHandle) -> Result<(), String> {
     eprintln!("appearance {appearance_id} failed: {message}");
+    let runtime = app.state::<Runtime>();
+    diag::append(
+        &runtime.data_dir,
+        &format!("Appearance {appearance_id} failed. {message}"),
+    );
+    drop(runtime);
     apply_terminal_report(&app, appearance_id, TerminalOutcome::Failed)
 }
 
@@ -542,6 +551,8 @@ pub fn run() {
 
             refresh_tray(app.handle());
             spawn_ticker(app.handle().clone());
+            diag::append(&data_dir, "Aside started.");
+            control::install(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -561,7 +572,9 @@ pub fn run() {
             character::select_character,
             character::reveal_character,
             character::open_package_format_docs,
-            character::resolve_character
+            character::resolve_character,
+            diag::export_diagnostic_log,
+            diag::open_alpha_notes
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

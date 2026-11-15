@@ -16,6 +16,7 @@ import {
   selectCharacter,
   setCharacterEnabled,
 } from "./ipc";
+import { messageOf } from "./errors";
 
 export function CharactersSection({
   inventory,
@@ -304,9 +305,3 @@ function DiagnosticsList({ diagnostics }: { diagnostics: Diagnostic[] }) {
   );
 }
 
-function messageOf(error: unknown) {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
-}

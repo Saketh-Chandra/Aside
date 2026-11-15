@@ -104,6 +104,11 @@ impl AppearanceSession {
         self.phase == Phase::Idle
     }
 
+    #[cfg(any(debug_assertions, test))]
+    pub fn is_presenting(&self) -> bool {
+        self.phase == Phase::Presenting
+    }
+
     pub fn is_overlay_ready(&self) -> bool {
         self.overlay_ready
     }
@@ -204,6 +209,7 @@ mod tests {
         assert_eq!(start.trigger, "tray.test");
         assert_eq!(start.stage, Stage::Right);
         assert_eq!(session.phase(), Phase::Presenting);
+        assert!(session.is_presenting());
     }
 
     #[test]

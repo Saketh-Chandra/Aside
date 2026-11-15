@@ -88,3 +88,11 @@ export function revealCharacter(id: string) {
 export function openPackageFormatDocs() {
   return invoke("open_package_format_docs");
 }
+
+export function exportDiagnosticLog(): Promise<string> {
+  return invoke("export_diagnostic_log");
+}
+
+export function openAlphaNotes() {
+  return invoke("open_alpha_notes");
+}

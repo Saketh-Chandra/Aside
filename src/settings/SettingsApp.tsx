@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "@/components/ui/button";
-import { loadSettings, loadTimerSnapshot, loadCharacterInventory, reportSettingsReady, saveSettings } from "./ipc";
+import { loadSettings, loadTimerSnapshot, loadCharacterInventory, reportSettingsReady, saveSettings, exportDiagnosticLog, openAlphaNotes } from "./ipc";
 import { CharactersSection } from "./CharactersSection";
 import { timerSnapshotSchema, type TimerSnapshot } from "./schema";
 import { characterInventorySchema, type CharacterInventory } from "./characters";
+import { messageOf } from "./errors";
 
 type FormState = {
   workMinutes: string;
@@ -128,14 +129,14 @@ export function SettingsApp() {
       const settings = await saveSettings({
         workMinutes: parseInteger(form.workMinutes, "Work"),
         breakMinutes: parseInteger(form.breakMinutes, "Break"),
-        snoozeMinutes: parseInteger(form.snoozeMinutes, "Snooze"),
+        snoozeMinutes: parseInteger(form.snoozeMinutes, "Snooze appearances"),
         randomEnabled: form.randomEnabled,
         randomActiveStartMinutes: parseTime(form.randomActiveStart, "Active hours start"),
         randomActiveEndMinutes: parseTime(form.randomActiveEnd, "Active hours end"),
-        randomIntervalMinMinutes: parseInteger(form.randomIntervalMin, "Random interval minimum"),
-        randomIntervalMaxMinutes: parseInteger(form.randomIntervalMax, "Random interval maximum"),
+        randomIntervalMinMinutes: parseInteger(form.randomIntervalMin, "Interval minimum"),
+        randomIntervalMaxMinutes: parseInteger(form.randomIntervalMax, "Interval maximum"),
         randomDailyCap: parseInteger(form.randomDailyCap, "Daily cap"),
-        randomCooldownMinutes: parseInteger(form.randomCooldown, "Random cooldown"),
+        randomCooldownMinutes: parseInteger(form.randomCooldown, "Send away cooldown"),
       });
       const next = formFromSettings(settings);
       setForm(next);
@@ -145,6 +146,26 @@ export function SettingsApp() {
       setError(messageOf(saveError));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function onExportLog() {
+    setError(null);
+    setNotice(null);
+    try {
+      await exportDiagnosticLog();
+      setNotice("Diagnostic log exported.");
+    } catch (exportError) {
+      setError(messageOf(exportError));
+    }
+  }
+
+  async function onOpenNotes() {
+    setError(null);
+    try {
+      await openAlphaNotes();
+    } catch (notesError) {
+      setError(messageOf(notesError));
     }
   }
 
@@ -253,7 +274,16 @@ export function SettingsApp() {
 
         {snapshot ? <StatusCard snapshot={snapshot} /> : null}
 
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        <section className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => void onExportLog()}>
+            Export diagnostic log
+          </Button>
+          <Button variant="outline" onClick={() => void onOpenNotes()}>
+            Alpha notes
+          </Button>
+        </section>
+
+        {error ? <p className="text-sm whitespace-pre-line text-destructive">{error}</p> : null}
         {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
       </div>
 
@@ -397,9 +427,3 @@ function parseInteger(value: string, label: string) {
   return parsed;
 }
 
-function messageOf(error: unknown) {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
-}

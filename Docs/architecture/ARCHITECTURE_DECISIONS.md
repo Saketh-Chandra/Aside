@@ -359,13 +359,25 @@ The Package ID comes from the whole display name. Reserved ids stay `scout`, `fo
 
 ### O-001 --- Keep WebView alive vs recreate
 
-Needs more measurement (macOS, first-frame latency, GPU process).
+Accepted in [ADR 0019](../adr/0019-release-appearance-surface-at-idle.md). The Appearance surface is prepared late in a running Pomodoro, shown when the interval finishes, and released at Idle. Random visits and tray clicks start at their Trigger. A visit that is not on the Stage within 2 seconds is a Missed Appearance. This is not built. An unsigned-build idle measurement can still reopen it.
 
 Compare:
 
 A. hidden reusable renderer/WebView B. destroy/recreate after Appearances
 
-Windows 2026-09-05 Task Manager sample (CPU-process working set only): idle after an Appearance kept WebView2 around 2.2 MB with 0% CPU; an Appearance peaked around 25–31 MB and did not grow on the second run. That supports A for now. Do not treat Task Manager 0% during an Appearance as a true active-CPU figure.
+Windows 2026-09-05 Task Manager sample (CPU-process working set only): idle after an Appearance kept WebView2 around 2.2 MB with 0% CPU; an Appearance peaked around 25–31 MB and did not grow on the second run. Do not treat Task Manager 0% during an Appearance as a true active-CPU figure.
+
+Windows 2026-10-21, debug `tauri dev` on this machine, cold start, then two visits from the debug control CLI. Figures are the working set of `aside.exe` plus the six WebView2 processes for this app (browser, renderer, GPU, network, storage, crashpad). Other `msedgewebview2` processes were excluded. CPU is total process CPU time over the following second.
+
+- Hidden before the first visit: aside 31.2 MB, WebView 327.9 MB working set (156.9 MB private), 0.031s CPU
+- During the first visit: aside 31.4 MB, WebView 363.8 MB (203.5 MB private), 0.203s CPU
+- Hidden after the first visit: aside 31.4 MB, WebView 370.6 MB (203.2 MB private), 0s CPU
+- During the second visit: aside 31.4 MB, WebView 376.8 MB (208.8 MB private), 0.156s CPU
+- Hidden after the second visit: aside 31.4 MB, WebView 375.3 MB (205.5 MB private), 0s CPU
+
+The second visit stayed on the first visit's plateau, and the hidden process used about no CPU. The hidden WebView did not drop back to the September figure. This page is the dev build (Vite plus a loaded Character), so it is not an unsigned-build measurement. A stays unconfirmed.
+
+Windows 2026-11-15, unsigned installer on a clean Windows 11 VM (`saketh@192.168.119.131`), idle before any visit, same process set. aside 26 MB working set (4.6 MB private). WebView 335.1 MB working set (121.4 MB private). CPU 0.016s over the next second. One `aside.exe`, on the console session. The hidden surface is large on the release build too. No visit was driven, so hidden-after-visit and show-to-first-frame are still unrecorded. Full write-up: [2026-11-15 Windows VM idle memory](../research/2026-11-15_windows-vm-idle-memory.md).
 
 ### O-002 --- Renderer window size strategy
 

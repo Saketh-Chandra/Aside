@@ -668,6 +668,18 @@ fn waiting(app: &AppHandle) -> MutationResult {
 }
 
 fn failed(app: &AppHandle, diagnostics: Vec<Diagnostic>) -> MutationResult {
+    let summary = if diagnostics.is_empty() {
+        "Character change failed.".to_string()
+    } else {
+        diagnostics
+            .iter()
+            .map(|diagnostic| format!("[{}] {}", diagnostic.code, diagnostic.message))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let runtime = app.state::<crate::Runtime>();
+    crate::diag::append(&runtime.data_dir, &summary);
+    drop(runtime);
     MutationResult {
         status: MutationStatus::Failed,
         inventory: current_inventory(app),
@@ -880,7 +892,7 @@ fn package_format_doc_path(app: &AppHandle) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../Docs/CHARACTER_PACKAGE_FORMAT_1.md")
 }
 
-fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
+pub(crate) fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         Command::new("explorer")

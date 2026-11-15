@@ -47,7 +47,9 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../Docs/CHARACTER_PACKAGE_FORMAT_1.md": "CHARACTER_PACKAGE_FORMAT_1.md"
+      "../Docs/CHARACTER_PACKAGE_FORMAT_1.md": "CHARACTER_PACKAGE_FORMAT_1.md",
+      "../Docs/ALPHA.md": "ALPHA.md",
+      "../LICENSE": "LICENSE"
     }
   }
 }

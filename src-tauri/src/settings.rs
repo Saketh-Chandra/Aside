@@ -120,11 +120,11 @@ impl Settings {
             return Err("Active hours start must be before end.".into());
         }
         let random_interval_min_minutes =
-            validate_interval(input.random_interval_min_minutes, "Random interval minimum")?;
+            validate_interval(input.random_interval_min_minutes, "Interval minimum")?;
         let random_interval_max_minutes =
-            validate_interval(input.random_interval_max_minutes, "Random interval maximum")?;
+            validate_interval(input.random_interval_max_minutes, "Interval maximum")?;
         if random_interval_min_minutes > random_interval_max_minutes {
-            return Err("Random interval minimum must be at most the maximum.".into());
+            return Err("Interval minimum must be at most the maximum.".into());
         }
         let random_daily_cap = validate_cap(input.random_daily_cap)?;
         let random_cooldown_minutes = validate_cooldown(input.random_cooldown_minutes)?;
@@ -193,7 +193,7 @@ fn validate_snooze(minutes: u32) -> Result<u32, String> {
         Ok(minutes)
     } else {
         Err(format!(
-            "Snooze must be between {MIN_SNOOZE_MINUTES} and {MAX_SNOOZE_MINUTES} minutes."
+            "Snooze appearances must be between {MIN_SNOOZE_MINUTES} and {MAX_SNOOZE_MINUTES} minutes."
         ))
     }
 }
@@ -221,7 +221,7 @@ fn validate_cooldown(minutes: u32) -> Result<u32, String> {
         Ok(minutes)
     } else {
         Err(format!(
-            "Random cooldown must be between {MIN_COOLDOWN_MINUTES} and {MAX_COOLDOWN_MINUTES} minutes."
+            "Send away cooldown must be between {MIN_COOLDOWN_MINUTES} and {MAX_COOLDOWN_MINUTES} minutes."
         ))
     }
 }
