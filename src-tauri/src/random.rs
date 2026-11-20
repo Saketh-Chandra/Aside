@@ -40,7 +40,6 @@ impl RandomState {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Constraints {
-    pub overlay_ready: bool,
     pub appearance_busy: bool,
     pub work_running: bool,
     pub snoozed: bool,
@@ -151,9 +150,6 @@ impl RandomSchedule {
         if now.timestamp_millis() < deadline_ms {
             return RandomTick::None;
         }
-        if !constraints.overlay_ready {
-            return RandomTick::None;
-        }
         if constraints.snoozed || constraints.work_running || constraints.appearance_busy {
             self.schedule_next(settings, now, offset, None);
             return RandomTick::None;
@@ -170,6 +166,22 @@ impl RandomSchedule {
         RandomTick::Present
     }
 
+    /// The due visit is accepted. The daily cap waits for a presented frame.
+    pub fn accept_due(&mut self, settings: &Settings, now: DateTime<Utc>, offset: FixedOffset) {
+        self.sync_day(now, offset);
+        self.expire_cooldown(now);
+        self.schedule_next(settings, now, offset, None);
+    }
+
+    pub fn record_presentation(&mut self, count: bool, now: DateTime<Utc>, offset: FixedOffset) {
+        if !count {
+            return;
+        }
+        self.sync_day(now, offset);
+        self.state.presented_count = self.state.presented_count.saturating_add(1);
+    }
+
+    #[cfg(test)]
     pub fn commit_presented(
         &mut self,
         settings: &Settings,
@@ -221,11 +233,9 @@ impl RandomSchedule {
             settings.random_interval_max_minutes,
         );
         let mut when = now + Duration::minutes(i64::from(rolled));
-        if let Some(floor) = cooldown.or_else(|| {
-            self.state
-                .cooldown_until_utc_ms
-                .and_then(utc_from_millis)
-        }) {
+        if let Some(floor) =
+            cooldown.or_else(|| self.state.cooldown_until_utc_ms.and_then(utc_from_millis))
+        {
             if when < floor {
                 when = floor;
             }
@@ -234,12 +244,7 @@ impl RandomSchedule {
         self.state.next_deadline_utc_ms = Some(when.timestamp_millis());
     }
 
-    fn schedule_after_cap(
-        &mut self,
-        settings: &Settings,
-        now: DateTime<Utc>,
-        offset: FixedOffset,
-    ) {
+    fn schedule_after_cap(&mut self, settings: &Settings, now: DateTime<Utc>, offset: FixedOffset) {
         let local = now.with_timezone(&offset);
         let tomorrow = local.date_naive() + Duration::days(1);
         let open = at_minutes(tomorrow, settings.random_active_start_minutes, offset);
@@ -383,7 +388,6 @@ mod tests {
 
     fn idle() -> Constraints {
         Constraints {
-            overlay_ready: true,
             appearance_busy: false,
             work_running: false,
             snoozed: false,
@@ -522,7 +526,10 @@ mod tests {
         schedule.tick(&settings(), evening, offset(), idle());
         let deadline = utc_from_millis(schedule.state().next_deadline_utc_ms.unwrap()).unwrap();
         let local = deadline.with_timezone(&offset());
-        assert_eq!(local.date_naive(), NaiveDate::from_ymd_opt(2026, 9, 7).unwrap());
+        assert_eq!(
+            local.date_naive(),
+            NaiveDate::from_ymd_opt(2026, 9, 7).unwrap()
+        );
         assert_eq!(local.hour() * 60 + local.minute(), 9 * 60 + 40);
     }
 
@@ -540,18 +547,20 @@ mod tests {
     }
 
     #[test]
-    fn waits_for_overlay_without_burning_the_deadline() {
+    fn a_due_visit_presents_before_it_is_counted() {
         let mut schedule = RandomSchedule::with_fixed_roll(RandomState::default(), 40);
         let now = utc(2026, 9, 6, 10, 0);
         schedule.tick(&settings(), now, offset(), idle());
         let due = now + Duration::minutes(40);
-        let first = schedule.state().next_deadline_utc_ms;
-        let mut not_ready = idle();
-        not_ready.overlay_ready = false;
         assert_eq!(
-            schedule.tick(&settings(), due, offset(), not_ready),
-            RandomTick::None
+            schedule.tick(&settings(), due, offset(), idle()),
+            RandomTick::Present
         );
-        assert_eq!(schedule.state().next_deadline_utc_ms, first);
+        assert_eq!(schedule.state().presented_count, 0);
+        schedule.accept_due(&settings(), due, offset());
+        assert_eq!(schedule.state().presented_count, 0);
+        assert!(schedule.state().next_deadline_utc_ms.unwrap() > due.timestamp_millis());
+        schedule.record_presentation(false, due, offset());
+        assert_eq!(schedule.state().presented_count, 0);
     }
 }

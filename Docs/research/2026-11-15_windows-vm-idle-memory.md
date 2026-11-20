@@ -89,9 +89,17 @@ The dev page included Vite. This VM was the production bundle. The large hidden 
 
 ADR 0019 said to reopen the keep-hidden choice if an unsigned build showed a small hidden surface. This sample does not. The surface held while Idle, before a visit, is about a third of a gigabyte of working set.
 
-Still open, and still required before calling the 1–2 second budget met:
+## Follow-up, 2026-11-16, after ADR 0019 was built
 
-- Hidden memory after a visit on this same unsigned build.
-- Time from Trigger to the first frame of the Character on the Stage.
+Same VM, same method, the installer written 2026-11-16 2:35 AM (2,836,857 bytes). Sampled about 16 seconds after launch, before any visit. One `aside.exe` in console session 1. No `msedgewebview2.exe` process belonged to Aside. Six other WebView processes on the machine belonged to the Windows shell, not this app.
 
-Those need a visit. The tray on this VM is the place to take them.
+| | 2026-11-15, hidden window kept | 2026-11-16, surface released at Idle |
+|---|---:|---:|
+| aside.exe working set | 26.0 MB | 12.5 MB |
+| aside.exe private | 4.6 MB | 2.1 MB |
+| WebView processes for Aside | 6 | 0 |
+| WebView working set | 335.1 MB | 0 MB |
+| WebView private | 121.4 MB | 0 MB |
+| CPU over the next second | 0.016s | 0s |
+
+Idle memory dropped because the Appearance WebView is not created at launch. The tray menu did not open from automation, so a visit, hidden-after-visit memory, and time to the first frame are still unmeasured.

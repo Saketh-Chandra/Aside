@@ -33,8 +33,16 @@ export class AppearanceRenderer {
   private offsetX = 0;
   private readonly basePosition = new THREE.Vector3();
   private tween: PositionTween | null = null;
+  private framePending = false;
+  private onFirstCharacterFrame: (() => void) | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {}
+
+  armFirstCharacterFrame(listener: () => void) {
+    this.onFirstCharacterFrame = listener;
+    this.framePending = true;
+    this.clearModel();
+  }
 
   startLoop() {
     this.ensureRenderer();
@@ -273,6 +281,10 @@ export class AppearanceRenderer {
     this.updateTween();
     this.mixer?.update(Math.min(this.clock.getDelta(), 0.1));
     this.renderer.render(this.scene, this.camera);
+    if (this.framePending && this.model) {
+      this.framePending = false;
+      this.onFirstCharacterFrame?.();
+    }
     this.animationFrameId = requestAnimationFrame(this.renderFrame);
   };
 

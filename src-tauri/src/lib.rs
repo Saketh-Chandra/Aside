@@ -17,11 +17,14 @@ use std::{
 };
 
 use appearance::{
-    AppearanceSession, Stage, TerminalEffect, TerminalOutcome, CANCEL_WATCHDOG_MS,
-    DEV_CHARACTER_ID, TEST_CHARACTER_ID,
+    frame_deadline_passed, missed_appearance_message, AppearanceSession, BudgetCheck, LeadAction,
+    Stage, TerminalEffect, TerminalOutcome, CANCEL_WATCHDOG_MS, DEV_CHARACTER_ID,
+    FIRST_FRAME_BUDGET, TEST_CHARACTER_ID,
 };
 use chrono::Utc;
-use persist::{character_state_path, random_state_path, settings_path, timer_state_path, write_json};
+use persist::{
+    character_state_path, random_state_path, settings_path, timer_state_path, write_json,
+};
 use pomodoro::{Pomodoro, TimerSnapshot, TimerState, TimerStatus};
 use rand::Rng;
 use random::{local_offset, Constraints, RandomSchedule, RandomState, RandomTick, TRIGGER_RANDOM};
@@ -67,24 +70,61 @@ fn overlay_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     app.get_webview_window("main")
 }
 
-fn present_overlay(app: &AppHandle, stage: Stage) {
+fn create_overlay_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Aside")
+        .inner_size(
+            overlay::OVERLAY_LOGICAL_WIDTH,
+            overlay::OVERLAY_LOGICAL_HEIGHT,
+        )
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .resizable(false)
+        .maximizable(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .build()
+}
+
+fn ensure_overlay(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     if let Some(window) = overlay_window(app) {
-        if let Err(error) = overlay::place_on_stage(&window, stage) {
-            eprintln!("failed to place overlay on stage: {error}");
-        }
-        if let Err(error) = window.set_ignore_cursor_events(true) {
-            eprintln!("failed to enable click-through: {error}");
-        }
-        if let Err(error) = window.show() {
-            eprintln!("failed to show overlay: {error}");
+        return Some(window);
+    }
+    match create_overlay_window(app) {
+        Ok(window) => Some(window),
+        Err(error) => {
+            eprintln!("failed to create the appearance surface: {error}");
+            None
         }
     }
 }
 
-fn hide_overlay(app: &AppHandle) {
+fn show_overlay(app: &AppHandle, stage: Stage) {
+    let Some(window) = overlay_window(app) else {
+        return;
+    };
+    if let Err(error) = overlay::place_on_stage(&window, stage) {
+        eprintln!("failed to place overlay on stage: {error}");
+    }
+    if let Err(error) = window.set_ignore_cursor_events(true) {
+        eprintln!("failed to enable click-through: {error}");
+    }
+    if let Err(error) = window.show() {
+        eprintln!("failed to show overlay: {error}");
+    }
+}
+
+fn release_overlay(app: &AppHandle) {
+    {
+        let runtime = app.state::<Runtime>();
+        lock(&runtime.appearance).clear_page_ready();
+    }
     if let Some(window) = overlay_window(app) {
-        if let Err(error) = window.hide() {
-            eprintln!("failed to hide overlay: {error}");
+        if let Err(error) = window.destroy() {
+            eprintln!("failed to destroy the appearance surface: {error}");
         }
     }
 }
@@ -133,20 +173,126 @@ fn persist_and_refresh(app: &AppHandle) {
     emit_status(app);
 }
 
+enum VisitAttempt {
+    Started,
+    Missed,
+    Rejected,
+}
+
 pub(crate) fn start_appearance(app: &AppHandle, trigger: &str) -> bool {
+    matches!(
+        start_appearance_at(app, trigger, false, Instant::now()),
+        VisitAttempt::Started
+    )
+}
+
+fn start_appearance_at(
+    app: &AppHandle,
+    trigger: &str,
+    count_random: bool,
+    due: Instant,
+) -> VisitAttempt {
+    if frame_deadline_passed(due, Instant::now()) {
+        record_miss(app, trigger);
+        return VisitAttempt::Missed;
+    }
+
     let stage = stage_for_trigger(trigger);
     let runtime = app.state::<Runtime>();
     let character_id = lock(&runtime.character_id).clone();
-    let start = lock(&runtime.appearance).try_start(trigger, stage, &character_id);
-    let Some(start) = start else {
-        return false;
+    let begun =
+        lock(&runtime.appearance).begin_visit(trigger, stage, &character_id, due, count_random);
+    drop(runtime);
+    let Some(begun) = begun else {
+        return VisitAttempt::Rejected;
     };
 
-    present_overlay(app, start.stage);
+    if ensure_overlay(app).is_none() {
+        eprintln!("the appearance surface was not created for {trigger}");
+        let check = {
+            let runtime = app.state::<Runtime>();
+            let check = lock(&runtime.appearance).miss_unpresented();
+            drop(runtime);
+            check
+        };
+        apply_budget(app, check);
+        return VisitAttempt::Missed;
+    }
+    show_overlay(app, begun.start.stage);
+    if begun.emit_now {
+        emit_appearance_start(app, &begun.start);
+    }
+    arm_frame_budget(
+        app.clone(),
+        begun.start.appearance_id,
+        due + FIRST_FRAME_BUDGET,
+    );
+    VisitAttempt::Started
+}
+
+fn emit_appearance_start(app: &AppHandle, start: &appearance::AppearanceStart) {
     if let Err(error) = app.emit_to("main", "appearance://start", start) {
         eprintln!("failed to emit appearance start: {error}");
     }
-    true
+}
+
+fn arm_frame_budget(app: AppHandle, appearance_id: String, deadline: Instant) {
+    let wait = deadline.saturating_duration_since(Instant::now());
+    thread::spawn(move || {
+        thread::sleep(wait);
+        let app_for_expire = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            expire_frame_budget(&app_for_expire, &appearance_id);
+        });
+    });
+}
+
+fn age_of_utc_ms(ms: i64) -> Duration {
+    SystemTime::now()
+        .duration_since(pomodoro::system_time_from_utc_ms(ms))
+        .unwrap_or(Duration::ZERO)
+}
+
+fn due_instant(age: Duration) -> Instant {
+    Instant::now().checked_sub(age).unwrap_or_else(Instant::now)
+}
+
+fn expire_frame_budget(app: &AppHandle, appearance_id: &str) {
+    let check = {
+        let Some(runtime) = app.try_state::<Runtime>() else {
+            return;
+        };
+        let mut appearance = lock(&runtime.appearance);
+        if appearance.appearance_id() != Some(appearance_id) {
+            return;
+        }
+        appearance.poll_budget(Instant::now())
+    };
+    apply_budget(app, check);
+}
+
+fn apply_budget(app: &AppHandle, check: BudgetCheck) {
+    if check.counts_random_presentation() {
+        let runtime = app.state::<Runtime>();
+        lock(&runtime.random).record_presentation(true, Utc::now(), local_offset());
+        persist_random(&runtime, lock(&runtime.random).state());
+        drop(runtime);
+        emit_status(app);
+    }
+    if let Some(trigger) = check.missed_trigger() {
+        record_miss(app, trigger);
+    }
+}
+
+fn record_miss(app: &AppHandle, trigger: &str) {
+    let runtime = app.state::<Runtime>();
+    diag::append(&runtime.data_dir, &missed_appearance_message(trigger));
+    drop(runtime);
+    release_overlay(app);
+    character::apply_pending_package_ops(app);
+    refresh_tray(app);
+    emit_status(app);
+    try_dispatch(app);
 }
 
 fn stage_for_trigger(trigger: &str) -> Stage {
@@ -211,8 +357,8 @@ fn start_cancel_watchdog(app: AppHandle, appearance_id: String) {
         drop(runtime);
 
         if should_hide {
-            eprintln!("appearance {appearance_id} cancel watchdog force-hid the overlay");
-            hide_overlay(&app);
+            eprintln!("appearance {appearance_id} cancel watchdog released the overlay");
+            release_overlay(&app);
             character::apply_pending_package_ops(&app);
             try_dispatch(&app);
         }
@@ -226,8 +372,9 @@ fn apply_terminal_report(
 ) -> Result<(), String> {
     let runtime = app.state::<Runtime>();
     let effect = lock(&runtime.appearance).report(&appearance_id, outcome);
+    drop(runtime);
     if effect == TerminalEffect::ReturnedToIdle {
-        hide_overlay(app);
+        release_overlay(app);
         character::apply_pending_package_ops(app);
         try_dispatch(app);
     }
@@ -249,6 +396,7 @@ fn start_timer(app: &AppHandle) {
         persist_and_refresh(app);
         try_dispatch(app);
     }
+    reconcile_lead(app);
 }
 
 fn pause_timer(app: &AppHandle) {
@@ -256,6 +404,7 @@ fn pause_timer(app: &AppHandle) {
     if lock(&runtime.pomodoro).pause(Instant::now()) {
         persist_and_refresh(app);
     }
+    reconcile_lead(app);
 }
 
 pub(crate) fn reset_timer(app: &AppHandle) {
@@ -263,6 +412,7 @@ pub(crate) fn reset_timer(app: &AppHandle) {
     if lock(&runtime.pomodoro).reset() {
         persist_and_refresh(app);
     }
+    reconcile_lead(app);
 }
 
 pub(crate) fn on_snooze_toggle(app: &AppHandle) {
@@ -278,6 +428,7 @@ fn snooze_appearances(app: &AppHandle) {
     let minutes = lock(&runtime.settings).snooze_minutes;
     lock(&runtime.pomodoro).snooze(minutes, SystemTime::now());
     persist_and_refresh(app);
+    reconcile_lead(app);
 }
 
 fn resume_appearances(app: &AppHandle) {
@@ -285,34 +436,38 @@ fn resume_appearances(app: &AppHandle) {
     lock(&runtime.pomodoro).resume_appearances();
     persist_and_refresh(app);
     try_dispatch(app);
+    reconcile_lead(app);
 }
 
 fn try_dispatch(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
-    let (overlay_ready, idle) = {
-        let appearance = lock(&runtime.appearance);
-        (appearance.is_overlay_ready(), appearance.is_idle())
-    };
+    let idle = lock(&runtime.appearance).is_idle();
+    let due_ms = lock(&runtime.pomodoro)
+        .state()
+        .pending
+        .as_ref()
+        .map(|pending| pending.accepted_at_utc_ms);
     let before = lock(&runtime.pomodoro).state().clone();
-    let kind = lock(&runtime.pomodoro).take_dispatch(overlay_ready, idle, SystemTime::now());
+    let kind = lock(&runtime.pomodoro).take_dispatch(idle, SystemTime::now());
     if kind.is_some() || before != *lock(&runtime.pomodoro).state() {
         persist_timer(&runtime, lock(&runtime.pomodoro).state());
         refresh_tray(app);
         emit_status(app);
     }
+    drop(runtime);
     if let Some(kind) = kind {
-        start_appearance(app, kind.trigger());
+        let due = due_instant(due_ms.map(age_of_utc_ms).unwrap_or(Duration::ZERO));
+        let _ = start_appearance_at(app, kind.trigger(), false, due);
     }
 }
 
 fn tick_random(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
     let settings = lock(&runtime.settings).clone();
-    let (overlay_ready, appearance_busy, work_running, snoozed) = {
+    let (appearance_busy, work_running, snoozed) = {
         let appearance = lock(&runtime.appearance);
         let pomodoro = lock(&runtime.pomodoro);
         (
-            appearance.is_overlay_ready(),
             !appearance.is_idle(),
             pomodoro.is_running_work(),
             pomodoro.snapshot(Instant::now(), SystemTime::now()).snoozed,
@@ -326,14 +481,22 @@ fn tick_random(app: &AppHandle) {
         now,
         offset,
         Constraints {
-            overlay_ready,
             appearance_busy,
             work_running,
             snoozed,
         },
     );
-    if outcome == RandomTick::Present && start_appearance(app, TRIGGER_RANDOM) {
-        lock(&runtime.random).commit_presented(&settings, now, offset);
+    if outcome == RandomTick::Present {
+        let due_ms = app
+            .try_state::<Runtime>()
+            .and_then(|runtime| lock(&runtime.random).state().next_deadline_utc_ms);
+        let due = due_instant(due_ms.map(age_of_utc_ms).unwrap_or(Duration::ZERO));
+        let attempt = start_appearance_at(app, TRIGGER_RANDOM, true, due);
+        if !matches!(attempt, VisitAttempt::Rejected) {
+            let runtime = app.state::<Runtime>();
+            let settings = lock(&runtime.settings).clone();
+            lock(&runtime.random).accept_due(&settings, now, offset);
+        }
     }
     if before != *lock(&runtime.random).state() {
         persist_random(&runtime, lock(&runtime.random).state());
@@ -350,10 +513,54 @@ fn tick(app: &AppHandle) {
     }
     refresh_tray(app);
     emit_status(app);
-    if !matches!(outcome, pomodoro::TickOutcome::None) {
+    let has_pending = app
+        .try_state::<Runtime>()
+        .is_some_and(|runtime| lock(&runtime.pomodoro).state().pending.is_some());
+    if !matches!(outcome, pomodoro::TickOutcome::None) || has_pending {
         try_dispatch(app);
     }
     tick_random(app);
+    reconcile_lead(app);
+}
+
+fn reconcile_lead(app: &AppHandle) {
+    let Some(runtime) = app.try_state::<Runtime>() else {
+        return;
+    };
+    let (running, snoozed, remaining) = {
+        let pomodoro = lock(&runtime.pomodoro);
+        let now = Instant::now();
+        let snoozed = pomodoro.snapshot(now, SystemTime::now()).snoozed;
+        (
+            pomodoro.is_running(),
+            snoozed,
+            pomodoro
+                .remaining_ms(now)
+                .map(|ms| Duration::from_millis(ms.max(0) as u64)),
+        )
+    };
+    let action = lock(&runtime.appearance).consider_lead(running, snoozed, remaining);
+    drop(runtime);
+    match action {
+        LeadAction::Prepare => prepare_overlay(app),
+        LeadAction::Release => release_overlay(app),
+        LeadAction::Leave => {}
+    }
+}
+
+fn prepare_overlay(app: &AppHandle) {
+    let Some(window) = ensure_overlay(app) else {
+        if let Some(runtime) = app.try_state::<Runtime>() {
+            lock(&runtime.appearance).cancel_prewarm();
+        }
+        return;
+    };
+    if let Err(error) = window.set_ignore_cursor_events(true) {
+        eprintln!("failed to enable click-through: {error}");
+    }
+    if let Err(error) = window.hide() {
+        eprintln!("failed to keep the appearance surface hidden: {error}");
+    }
 }
 
 fn spawn_ticker(app: AppHandle) {
@@ -432,10 +639,28 @@ fn load_random(data_dir: &std::path::Path, settings: &Settings) -> RandomSchedul
 
 #[tauri::command]
 fn overlay_ready(app: AppHandle) {
-    let runtime = app.state::<Runtime>();
-    lock(&runtime.appearance).mark_overlay_ready();
+    let start = {
+        let runtime = app.state::<Runtime>();
+        let start = lock(&runtime.appearance).note_page_ready();
+        start
+    };
+    if let Some(start) = start {
+        let stage = start.stage;
+        show_overlay(&app, stage);
+        emit_appearance_start(&app, &start);
+    }
     try_dispatch(&app);
     control::flush_pending(&app);
+}
+
+#[tauri::command]
+fn appearance_frame_presented(appearance_id: String, app: AppHandle) {
+    let check = {
+        let runtime = app.state::<Runtime>();
+        let check = lock(&runtime.appearance).note_first_frame(&appearance_id, Instant::now());
+        check
+    };
+    apply_budget(&app, check);
 }
 
 #[tauri::command]
@@ -504,7 +729,10 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let characters_root = character::prepare_characters_dir(&data_dir);
-            if let Err(error) = app.asset_protocol_scope().allow_directory(&characters_root, true) {
+            if let Err(error) = app
+                .asset_protocol_scope()
+                .allow_directory(&characters_root, true)
+            {
                 eprintln!("failed to scope the asset protocol to managed characters: {error}");
             }
 
@@ -533,30 +761,30 @@ pub fn run() {
             persist_settings(&runtime, &lock(&runtime.settings));
             persist_random(&runtime, lock(&runtime.random).state());
             let character_state = lock(&runtime.character_state).clone();
-            write_json(
-                &character_state_path(&runtime.data_dir),
-                &character_state,
-            )
-            .unwrap_or_else(|error| eprintln!("failed to persist character state: {error}"));
+            write_json(&character_state_path(&runtime.data_dir), &character_state)
+                .unwrap_or_else(|error| eprintln!("failed to persist character state: {error}"));
 
             let tray = tray::build_tray(app)?;
             *lock(&runtime.tray) = Some(tray);
             drop(runtime);
             let _ = character::sync_selected_character(app.handle());
 
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_ignore_cursor_events(true);
-                let _ = window.hide();
-            }
-
             refresh_tray(app.handle());
             spawn_ticker(app.handle().clone());
             diag::append(&data_dir, "Aside started.");
             control::install(app.handle());
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(error) = window.destroy() {
+                    eprintln!("failed to release the startup Appearance surface: {error}");
+                }
+            }
+            try_dispatch(app.handle());
+            reconcile_lead(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             overlay_ready,
+            appearance_frame_presented,
             appearance_completed,
             appearance_cancelled,
             appearance_failed,
@@ -579,19 +807,29 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::WindowEvent { label, event, .. } = event {
-            match (label.as_str(), event) {
-                ("main", WindowEvent::CloseRequested { api, .. }) => {
-                    api.prevent_close();
-                    send_away(app_handle);
-                    hide_overlay(app_handle);
-                }
-                ("settings", WindowEvent::Destroyed) => {
-                    reset_settings_window_state(app_handle);
-                }
-                _ => {}
+    app.run(|app_handle, event| match event {
+        RunEvent::ExitRequested { api, code, .. } => {
+            if code.is_none() {
+                api.prevent_exit();
             }
         }
+        RunEvent::WindowEvent { label, event, .. } => match (label.as_str(), event) {
+            ("main", WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                send_away(app_handle);
+            }
+            ("main", WindowEvent::Destroyed) => {
+                if app_handle.get_webview_window("main").is_none() {
+                    if let Some(runtime) = app_handle.try_state::<Runtime>() {
+                        lock(&runtime.appearance).on_surface_destroyed();
+                    }
+                }
+            }
+            ("settings", WindowEvent::Destroyed) => {
+                reset_settings_window_state(app_handle);
+            }
+            _ => {}
+        },
+        _ => {}
     });
 }

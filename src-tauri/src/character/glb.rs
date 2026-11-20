@@ -54,7 +54,9 @@ fn parse_glb_json(bytes: &[u8]) -> Result<Value, Diagnostic> {
     }
 
     let chunk_len = read_u32(bytes, 12)? as usize;
-    let chunk_ty = bytes.get(16..20).ok_or_else(|| invalid_glb("The GLB JSON chunk is truncated."))?;
+    let chunk_ty = bytes
+        .get(16..20)
+        .ok_or_else(|| invalid_glb("The GLB JSON chunk is truncated."))?;
     if chunk_ty != CHUNK_JSON {
         return Err(invalid_glb("The first GLB chunk must be JSON."));
     }
@@ -68,9 +70,8 @@ fn parse_glb_json(bytes: &[u8]) -> Result<Value, Diagnostic> {
     }
 
     let json_bytes = &bytes[json_start..json_end];
-    serde_json::from_slice(json_bytes).map_err(|error| {
-        invalid_glb(format!("The GLB JSON chunk is not valid JSON: {error}"))
-    })
+    serde_json::from_slice(json_bytes)
+        .map_err(|error| invalid_glb(format!("The GLB JSON chunk is not valid JSON: {error}")))
 }
 
 fn reject_external_uris(json: &Value, key: &str, diagnostics: &mut Vec<Diagnostic>) {
@@ -113,7 +114,9 @@ fn animation_names(json: &Value, diagnostics: &mut Vec<Diagnostic>) -> Vec<Strin
                     CODE_AMBIGUOUS_CLIP,
                     format!("The model has more than one animation named \"{name}\"."),
                 )
-                .with_remedy("Give every animation a unique name, then update the Manifest Clip mappings."),
+                .with_remedy(
+                    "Give every animation a unique name, then update the Manifest Clip mappings.",
+                ),
             );
         }
         names.push(name.to_string());
@@ -189,9 +192,8 @@ mod tests {
     fn shipped_scout_has_idle_walk_and_talk() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../public/characters/scout/character.glb");
-        let bytes = std::fs::read(&path).unwrap_or_else(|error| {
-            panic!("read {}: {error}", path.display())
-        });
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
         let names = inspect_glb(&bytes, "idle").expect("valid built-in glb");
         for clip in ["idle", "walk", "talk"] {
             assert!(

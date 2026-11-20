@@ -70,12 +70,7 @@ const MANIFEST_KEYS: &[&str] = &[
 ];
 const ANIMATION_KEYS_WALK_ON: &[&str] = &["idle", "walk", "talk"];
 const ANIMATION_KEYS_IN_PLACE: &[&str] = &["idle", "talk"];
-const DIALOGUE_KEYS: &[&str] = &[
-    "testAppearance",
-    "workComplete",
-    "breakComplete",
-    "aside",
-];
+const DIALOGUE_KEYS: &[&str] = &["testAppearance", "workComplete", "breakComplete", "aside"];
 const PRESENTATION_KEYS: &[&str] = &["rotateZDeg"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,7 +248,9 @@ pub fn validate_package(
                 "A Character Package must contain manifest.json.",
             )
             .with_path(MANIFEST_FILE)
-            .with_remedy("Add a Manifest named manifest.json in the Package folder.")]);
+            .with_remedy(
+                "Add a Manifest named manifest.json in the Package folder.",
+            )]);
         }
     };
 
@@ -317,22 +314,21 @@ pub fn validate_package(
         );
     } else {
         match read_nofollow(&glb_files[0].path) {
-            Ok(bytes) => {
-                match inspect_glb(&bytes, &manifest.animations.idle) {
-                    Err(mut glb_errors) => {
-                        for error in glb_errors.drain(..) {
-                            diagnostics.push(error.with_path(glb_files[0].name.clone()));
-                        }
+            Ok(bytes) => match inspect_glb(&bytes, &manifest.animations.idle) {
+                Err(mut glb_errors) => {
+                    for error in glb_errors.drain(..) {
+                        diagnostics.push(error.with_path(glb_files[0].name.clone()));
                     }
-                    Ok(clip_names) => {
-                        if lists_walk_on(&manifest.visit) {
-                            let walk = manifest
-                                .animations
-                                .walk
-                                .as_deref()
-                                .expect("walk-on requires a walk mapping");
-                            if !clip_names.iter().any(|name| name == walk) {
-                                diagnostics.push(
+                }
+                Ok(clip_names) => {
+                    if lists_walk_on(&manifest.visit) {
+                        let walk = manifest
+                            .animations
+                            .walk
+                            .as_deref()
+                            .expect("walk-on requires a walk mapping");
+                        if !clip_names.iter().any(|name| name == walk) {
+                            diagnostics.push(
                                     Diagnostic::new(
                                         CODE_WALK_CLIP_MISSING,
                                         format!(
@@ -343,11 +339,10 @@ pub fn validate_package(
                                     .with_path(glb_files[0].name.clone())
                                     .with_remedy("Map walk to an animation name that exists in the GLB, or list in-place instead of walk-on."),
                                 );
-                            }
                         }
                     }
                 }
-            }
+            },
             Err(diagnostic) => diagnostics.push(diagnostic),
         }
     }
@@ -429,11 +424,17 @@ pub fn enumerate_package(source: &Path) -> Result<Vec<PackageFile>, Vec<Diagnost
         };
 
         if is_link(&meta) {
-            diagnostics.push(layout(&path, "Links are not allowed in a Character Package."));
+            diagnostics.push(layout(
+                &path,
+                "Links are not allowed in a Character Package.",
+            ));
             continue;
         }
         if is_hidden(&path, &meta) {
-            diagnostics.push(layout(&path, "Hidden files are not allowed in a Character Package."));
+            diagnostics.push(layout(
+                &path,
+                "Hidden files are not allowed in a Character Package.",
+            ));
             continue;
         }
         if meta.is_dir() {
@@ -471,7 +472,9 @@ pub fn enumerate_package(source: &Path) -> Result<Vec<PackageFile>, Vec<Diagnost
             diagnostics.push(
                 Diagnostic::new(
                     CODE_MANIFEST_TOO_LARGE,
-                    format!("manifest.json is {size} bytes; the limit is {MAX_MANIFEST_BYTES} bytes."),
+                    format!(
+                        "manifest.json is {size} bytes; the limit is {MAX_MANIFEST_BYTES} bytes."
+                    ),
                 )
                 .with_path(MANIFEST_FILE),
             );
@@ -484,16 +487,14 @@ pub fn enumerate_package(source: &Path) -> Result<Vec<PackageFile>, Vec<Diagnost
                     CODE_PACKAGE_TOO_LARGE,
                     format!("The Character Package is larger than {MAX_PACKAGE_BYTES} bytes."),
                 )
-                .with_remedy("Reduce the GLB or supporting documents so the folder is at most 128 MiB."),
+                .with_remedy(
+                    "Reduce the GLB or supporting documents so the folder is at most 128 MiB.",
+                ),
             );
             continue;
         }
 
-        files.push(PackageFile {
-            name,
-            path,
-            size,
-        });
+        files.push(PackageFile { name, path, size });
     }
 
     if !diagnostics.is_empty() {
@@ -506,12 +507,18 @@ pub fn enumerate_package(source: &Path) -> Result<Vec<PackageFile>, Vec<Diagnost
 pub fn read_nofollow(path: &Path) -> Result<Vec<u8>, Diagnostic> {
     let meta = fs::symlink_metadata(path).map_err(|error| Diagnostic::io(path, error))?;
     if is_link(&meta) {
-        return Err(layout(path, "Links are not allowed in a Character Package."));
+        return Err(layout(
+            path,
+            "Links are not allowed in a Character Package.",
+        ));
     }
     if meta.len() > MAX_PACKAGE_BYTES {
         return Err(Diagnostic::new(
             CODE_PACKAGE_TOO_LARGE,
-            format!("\"{}\" is larger than {MAX_PACKAGE_BYTES} bytes.", display_path(path)),
+            format!(
+                "\"{}\" is larger than {MAX_PACKAGE_BYTES} bytes.",
+                display_path(path)
+            ),
         )
         .with_path(display_path(path)));
     }
@@ -673,8 +680,11 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
         }
         Some(_) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, "Manifest format must be the integer 1.")
-                    .with_field("format"),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    "Manifest format must be the integer 1.",
+                )
+                .with_field("format"),
             );
             false
         }
@@ -755,7 +765,10 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
     })
 }
 
-fn parse_visit(value: Option<&Value>, diagnostics: &mut Vec<Diagnostic>) -> Option<Vec<VisitVariant>> {
+fn parse_visit(
+    value: Option<&Value>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<Vec<VisitVariant>> {
     let Some(value) = value else {
         diagnostics.push(
             Diagnostic::new(CODE_MANIFEST_INVALID_JSON, "visit is required.")
@@ -766,17 +779,23 @@ fn parse_visit(value: Option<&Value>, diagnostics: &mut Vec<Diagnostic>) -> Opti
     };
     let Some(items) = value.as_array() else {
         diagnostics.push(
-            Diagnostic::new(CODE_INVALID_VISIT, "visit must be an array of Scene variants.")
-                .with_field("visit")
-                .with_remedy("Use [\"walk-on\"], [\"in-place\"], or both."),
+            Diagnostic::new(
+                CODE_INVALID_VISIT,
+                "visit must be an array of Scene variants.",
+            )
+            .with_field("visit")
+            .with_remedy("Use [\"walk-on\"], [\"in-place\"], or both."),
         );
         return None;
     };
     if items.is_empty() {
         diagnostics.push(
-            Diagnostic::new(CODE_INVALID_VISIT, "visit must list at least one Scene variant.")
-                .with_field("visit")
-                .with_remedy("Use [\"walk-on\"], [\"in-place\"], or both."),
+            Diagnostic::new(
+                CODE_INVALID_VISIT,
+                "visit must list at least one Scene variant.",
+            )
+            .with_field("visit")
+            .with_remedy("Use [\"walk-on\"], [\"in-place\"], or both."),
         );
         return None;
     }
@@ -887,8 +906,11 @@ fn parse_presentation(value: Option<&Value>, diagnostics: &mut Vec<Diagnostic>) 
     };
     let Some(object) = value.as_object() else {
         diagnostics.push(
-            Diagnostic::new(CODE_MANIFEST_INVALID_JSON, "presentation must be an object.")
-                .with_field("presentation"),
+            Diagnostic::new(
+                CODE_MANIFEST_INVALID_JSON,
+                "presentation must be an object.",
+            )
+            .with_field("presentation"),
         );
         return Presentation::default();
     };
@@ -955,15 +977,21 @@ fn required_string(
         Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
         Some(Value::String(_)) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{key} must not be empty."))
-                    .with_field(key),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{key} must not be empty."),
+                )
+                .with_field(key),
             );
             None
         }
         Some(_) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{key} must be a string."))
-                    .with_field(key),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{key} must be a string."),
+                )
+                .with_field(key),
             );
             None
         }
@@ -987,15 +1015,21 @@ fn optional_nonempty(
         Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
         Some(Value::String(_)) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{key} must not be empty."))
-                    .with_field(key),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{key} must not be empty."),
+                )
+                .with_field(key),
             );
             None
         }
         Some(_) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{key} must be a string."))
-                    .with_field(key),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{key} must be a string."),
+                )
+                .with_field(key),
             );
             None
         }
@@ -1013,15 +1047,21 @@ fn required_nested_string(
         Some(Value::String(value)) if !value.is_empty() => Some(value.clone()),
         Some(Value::String(_)) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{field} must not be empty."))
-                    .with_field(field),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{field} must not be empty."),
+                )
+                .with_field(field),
             );
             None
         }
         Some(_) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{field} must be a string."))
-                    .with_field(field),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{field} must be a string."),
+                )
+                .with_field(field),
             );
             None
         }
@@ -1047,15 +1087,21 @@ fn optional_nested(
         Some(Value::String(value)) if !value.is_empty() => Some(value.clone()),
         Some(Value::String(_)) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{field} must not be empty."))
-                    .with_field(field),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{field} must not be empty."),
+                )
+                .with_field(field),
             );
             None
         }
         Some(_) => {
             diagnostics.push(
-                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{field} must be a string."))
-                    .with_field(field),
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{field} must be a string."),
+                )
+                .with_field(field),
             );
             None
         }
@@ -1078,7 +1124,9 @@ fn apply_identity_rules(
                     ),
                 )
                 .with_field("id")
-                .with_remedy("Choose the folder for this Character, or Import it as a new Character."),
+                .with_remedy(
+                    "Choose the folder for this Character, or Import it as a new Character.",
+                ),
             );
             return;
         }
@@ -1105,7 +1153,10 @@ fn apply_identity_rules(
         diagnostics.push(
             Diagnostic::new(
                 CODE_DUPLICATE_ID,
-                format!("A Character with ID \"{}\" ({label}) is already installed.", manifest.id),
+                format!(
+                    "A Character with ID \"{}\" ({label}) is already installed.",
+                    manifest.id
+                ),
             )
             .with_field("id")
             .with_remedy("Use Reload to replace it, Remove it first, or change the Package ID."),
@@ -1320,7 +1371,9 @@ mod tests {
         )
         .unwrap();
         let error = validate_package(&dir, &empty_context()).unwrap_err();
-        assert!(error.iter().any(|d| d.code == CODE_UNKNOWN_FIELD && d.field.as_deref() == Some("capability")));
+        assert!(error
+            .iter()
+            .any(|d| d.code == CODE_UNKNOWN_FIELD && d.field.as_deref() == Some("capability")));
     }
 
     #[test]
@@ -1367,8 +1420,12 @@ mod tests {
             &idle_glb(),
         );
         let error = validate_package(&dir, &empty_context()).unwrap_err();
-        assert!(error.iter().any(|d| d.code == CODE_UNKNOWN_FIELD
-            && d.field.as_deref() == Some("animations.walk")));
+        assert!(
+            error
+                .iter()
+                .any(|d| d.code == CODE_UNKNOWN_FIELD
+                    && d.field.as_deref() == Some("animations.walk"))
+        );
     }
 
     #[test]
@@ -1394,7 +1451,10 @@ mod tests {
             .insert("sleepy-robot".into(), "Sleepy Robot (disabled)".into());
         let error = validate_package(&dir, &context).unwrap_err();
         assert!(error.iter().any(|d| d.code == CODE_DUPLICATE_ID));
-        assert!(error[0].message.contains("disabled") || error.iter().any(|d| d.remedy.as_ref().is_some()));
+        assert!(
+            error[0].message.contains("disabled")
+                || error.iter().any(|d| d.remedy.as_ref().is_some())
+        );
     }
 
     #[test]

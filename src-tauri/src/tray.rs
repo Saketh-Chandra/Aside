@@ -33,8 +33,13 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
         None::<&str>,
     )?;
     let separator_schedule = PredefinedMenuItem::separator(app)?;
-    let test_item =
-        MenuItem::with_id(app, "test-appearance", "Make an appearance", true, None::<&str>)?;
+    let test_item = MenuItem::with_id(
+        app,
+        "test-appearance",
+        "Make an appearance",
+        true,
+        None::<&str>,
+    )?;
     let test_random = if cfg!(debug_assertions) {
         Some(MenuItem::with_id(
             app,
@@ -83,8 +88,13 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
     } else {
         None
     };
-    let send_away =
-        MenuItem::with_id(app, "send-away", "Send them on their way", true, None::<&str>)?;
+    let send_away = MenuItem::with_id(
+        app,
+        "send-away",
+        "Send them on their way",
+        true,
+        None::<&str>,
+    )?;
     let separator_app = PredefinedMenuItem::separator(app)?;
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -129,7 +139,9 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
             "test-random" => {
                 let _ = crate::start_appearance(app, crate::random::TRIGGER_RANDOM);
             }
-            "character-fox" => crate::set_debug_character(app, crate::appearance::TEST_CHARACTER_ID),
+            "character-fox" => {
+                crate::set_debug_character(app, crate::appearance::TEST_CHARACTER_ID)
+            }
             "character-spider-man" => {
                 crate::set_debug_character(app, crate::appearance::DEV_CHARACTER_ID)
             }

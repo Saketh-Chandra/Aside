@@ -1,8 +1,29 @@
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 
 pub const TEST_CHARACTER_ID: &str = "fox";
 pub const DEV_CHARACTER_ID: &str = "spider-man";
 pub const CANCEL_WATCHDOG_MS: u64 = 2_000;
+pub const SURFACE_LEAD: Duration = Duration::from_secs(2);
+pub const FIRST_FRAME_BUDGET: Duration = Duration::from_secs(2);
+
+pub fn frame_deadline_passed(due: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(due) >= FIRST_FRAME_BUDGET
+}
+
+pub fn missed_appearance_message(trigger: &str) -> String {
+    let name = match trigger {
+        "tray.test" => "Make an appearance",
+        "pomodoro.work_completed" => "Work completed",
+        "pomodoro.break_completed" => "Break completed",
+        "random.appearance" => "a random visit",
+        _ => "A trigger",
+    };
+    format!(
+        "Missed Appearance. {name} ({trigger}) did not put the Character on the Stage within 2 seconds."
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,12 +35,7 @@ pub enum Stage {
 }
 
 impl Stage {
-    pub const ALL: [Stage; 4] = [
-        Self::Right,
-        Self::Left,
-        Self::BottomRight,
-        Self::BottomLeft,
-    ];
+    pub const ALL: [Stage; 4] = [Self::Right, Self::Left, Self::BottomRight, Self::BottomLeft];
 
     pub fn from_index(index: usize) -> Self {
         Self::ALL[index % Self::ALL.len()]
@@ -62,13 +78,52 @@ pub struct AppearanceCancel {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeadAction {
+    Leave,
+    Prepare,
+    Release,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BudgetCheck {
+    Pending,
+    Presented { count_random: bool },
+    Missed { trigger: String },
+}
+
+impl BudgetCheck {
+    pub fn counts_random_presentation(&self) -> bool {
+        matches!(self, Self::Presented { count_random: true })
+    }
+
+    pub fn missed_trigger(&self) -> Option<&str> {
+        match self {
+            Self::Missed { trigger } => Some(trigger.as_str()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BegunVisit {
+    pub start: AppearanceStart,
+    pub emit_now: bool,
+}
+
 #[derive(Debug)]
 pub struct AppearanceSession {
     phase: Phase,
     appearance_id: Option<String>,
     trigger: Option<String>,
     character_id: Option<String>,
+    stage: Option<Stage>,
     overlay_ready: bool,
+    prepared: bool,
+    surface_required: bool,
+    frame_deadline: Option<Instant>,
+    frame_seen: bool,
+    count_random: bool,
     next_seq: u64,
 }
 
@@ -85,7 +140,13 @@ impl AppearanceSession {
             appearance_id: None,
             trigger: None,
             character_id: None,
+            stage: None,
             overlay_ready: false,
+            prepared: false,
+            surface_required: false,
+            frame_deadline: None,
+            frame_seen: false,
+            count_random: false,
             next_seq: 0,
         }
     }
@@ -95,7 +156,6 @@ impl AppearanceSession {
         self.phase
     }
 
-    #[cfg(test)]
     pub fn appearance_id(&self) -> Option<&str> {
         self.appearance_id.as_deref()
     }
@@ -109,6 +169,7 @@ impl AppearanceSession {
         self.phase == Phase::Presenting
     }
 
+    #[cfg(test)]
     pub fn is_overlay_ready(&self) -> bool {
         self.overlay_ready
     }
@@ -121,10 +182,177 @@ impl AppearanceSession {
         self.character_id.as_deref()
     }
 
+    #[cfg(test)]
     pub fn mark_overlay_ready(&mut self) {
         self.overlay_ready = true;
     }
 
+    #[cfg(test)]
+    pub fn surface_required(&self) -> bool {
+        self.surface_required
+    }
+
+    pub fn clear_page_ready(&mut self) {
+        self.overlay_ready = false;
+    }
+
+    pub fn on_surface_destroyed(&mut self) {
+        self.overlay_ready = false;
+        if self.phase == Phase::Idle {
+            self.prepared = false;
+            self.surface_required = false;
+        }
+    }
+
+    pub fn cancel_prewarm(&mut self) {
+        if self.phase == Phase::Idle && self.prepared {
+            self.prepared = false;
+            self.surface_required = false;
+            self.overlay_ready = false;
+        }
+    }
+
+    /// Prepare only while a running, unsnoozed interval is inside its last 2 seconds
+    /// and no visit is already using the surface.
+    pub fn consider_lead(
+        &mut self,
+        running: bool,
+        snoozed: bool,
+        remaining: Option<Duration>,
+    ) -> LeadAction {
+        if !self.is_idle() {
+            return LeadAction::Leave;
+        }
+
+        let within_lead = running
+            && !snoozed
+            && remaining.is_some_and(|left| left > Duration::ZERO && left <= SURFACE_LEAD);
+        if within_lead {
+            if self.prepared {
+                return LeadAction::Leave;
+            }
+            self.prepared = true;
+            self.surface_required = true;
+            return LeadAction::Prepare;
+        }
+
+        if self.prepared {
+            self.prepared = false;
+            self.surface_required = false;
+            self.overlay_ready = false;
+            return LeadAction::Release;
+        }
+
+        LeadAction::Leave
+    }
+
+    pub fn begin_visit(
+        &mut self,
+        trigger: &str,
+        stage: Stage,
+        character_id: &str,
+        now: Instant,
+        count_random: bool,
+    ) -> Option<BegunVisit> {
+        if self.phase != Phase::Idle {
+            return None;
+        }
+
+        self.next_seq += 1;
+        let appearance_id = format!("appearance-{}", self.next_seq);
+        self.phase = Phase::Presenting;
+        self.appearance_id = Some(appearance_id.clone());
+        self.trigger = Some(trigger.to_string());
+        self.character_id = Some(character_id.to_string());
+        self.stage = Some(stage);
+        self.prepared = false;
+        self.surface_required = true;
+        self.frame_seen = false;
+        self.frame_deadline = Some(now + FIRST_FRAME_BUDGET);
+        self.count_random = count_random;
+
+        let start = AppearanceStart {
+            appearance_id,
+            character_id: character_id.to_string(),
+            trigger: trigger.to_string(),
+            stage,
+        };
+        let emit_now = self.overlay_ready;
+        Some(BegunVisit { start, emit_now })
+    }
+
+    pub fn note_page_ready(&mut self) -> Option<AppearanceStart> {
+        if !self.surface_required {
+            return None;
+        }
+        self.overlay_ready = true;
+        if self.phase != Phase::Presenting || self.frame_seen {
+            return None;
+        }
+        self.snapshot_start()
+    }
+
+    pub fn note_first_frame(&mut self, appearance_id: &str, now: Instant) -> BudgetCheck {
+        if self.appearance_id.as_deref() != Some(appearance_id) || self.phase != Phase::Presenting {
+            return BudgetCheck::Pending;
+        }
+        if self.frame_seen {
+            return BudgetCheck::Pending;
+        }
+        let Some(deadline) = self.frame_deadline else {
+            self.frame_seen = true;
+            return BudgetCheck::Presented {
+                count_random: self.count_random,
+            };
+        };
+        if now >= deadline {
+            return self.miss();
+        }
+        self.frame_seen = true;
+        BudgetCheck::Presented {
+            count_random: self.count_random,
+        }
+    }
+
+    pub fn miss_unpresented(&mut self) -> BudgetCheck {
+        if self.frame_seen || self.phase != Phase::Presenting {
+            return BudgetCheck::Pending;
+        }
+        self.miss()
+    }
+
+    pub fn poll_budget(&mut self, now: Instant) -> BudgetCheck {
+        if self.frame_seen || self.phase != Phase::Presenting {
+            return BudgetCheck::Pending;
+        }
+        let Some(deadline) = self.frame_deadline else {
+            return BudgetCheck::Pending;
+        };
+        if now < deadline {
+            return BudgetCheck::Pending;
+        }
+        self.miss()
+    }
+
+    fn snapshot_start(&self) -> Option<AppearanceStart> {
+        Some(AppearanceStart {
+            appearance_id: self.appearance_id.clone()?,
+            character_id: self.character_id.clone()?,
+            trigger: self.trigger.clone()?,
+            stage: self.stage?,
+        })
+    }
+
+    fn miss(&mut self) -> BudgetCheck {
+        let trigger = self
+            .trigger
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
+        self.force_idle();
+        BudgetCheck::Missed { trigger }
+    }
+
+    #[cfg(test)]
     pub fn try_start(
         &mut self,
         trigger: &str,
@@ -141,6 +369,12 @@ impl AppearanceSession {
         self.appearance_id = Some(appearance_id.clone());
         self.trigger = Some(trigger.to_string());
         self.character_id = Some(character_id.to_string());
+        self.stage = Some(stage);
+        self.prepared = false;
+        self.surface_required = true;
+        self.frame_deadline = None;
+        self.frame_seen = false;
+        self.count_random = false;
 
         Some(AppearanceStart {
             appearance_id,
@@ -174,8 +408,7 @@ impl AppearanceSession {
     }
 
     pub fn force_idle_if_cancelling(&mut self, appearance_id: &str) -> bool {
-        if self.phase == Phase::Cancelling && self.appearance_id.as_deref() == Some(appearance_id)
-        {
+        if self.phase == Phase::Cancelling && self.appearance_id.as_deref() == Some(appearance_id) {
             self.force_idle();
             true
         } else {
@@ -188,6 +421,13 @@ impl AppearanceSession {
         self.appearance_id = None;
         self.trigger = None;
         self.character_id = None;
+        self.stage = None;
+        self.overlay_ready = false;
+        self.prepared = false;
+        self.surface_required = false;
+        self.frame_deadline = None;
+        self.frame_seen = false;
+        self.count_random = false;
     }
 }
 
@@ -198,7 +438,10 @@ mod tests {
     #[test]
     fn start_is_ignored_until_overlay_is_ready() {
         let mut session = AppearanceSession::new();
-        assert_eq!(session.try_start("tray.test", Stage::Right, TEST_CHARACTER_ID), None);
+        assert_eq!(
+            session.try_start("tray.test", Stage::Right, TEST_CHARACTER_ID),
+            None
+        );
 
         session.mark_overlay_ready();
         let start = session
@@ -227,11 +470,9 @@ mod tests {
         let first = session
             .try_start("tray.test", Stage::Right, TEST_CHARACTER_ID)
             .unwrap();
-        assert!(
-            session
-                .try_start("tray.test", Stage::Right, TEST_CHARACTER_ID)
-                .is_none()
-        );
+        assert!(session
+            .try_start("tray.test", Stage::Right, TEST_CHARACTER_ID)
+            .is_none());
 
         session.try_send_away();
         assert_eq!(session.phase(), Phase::Cancelling);
@@ -298,6 +539,7 @@ mod tests {
             .try_start("tray.test", Stage::Right, TEST_CHARACTER_ID)
             .unwrap();
         session.report(&first.appearance_id, TerminalOutcome::Completed);
+        session.mark_overlay_ready();
 
         let second = session
             .try_start("tray.test", Stage::Left, TEST_CHARACTER_ID)
@@ -329,5 +571,327 @@ mod tests {
         let mut session = AppearanceSession::new();
         session.mark_overlay_ready();
         session
+    }
+
+    #[test]
+    fn prepares_only_inside_the_last_two_seconds_of_a_running_interval() {
+        use crate::pomodoro::{IntervalPhase, Pomodoro, TimerStatus};
+        use crate::settings::Settings;
+
+        assert_eq!(SURFACE_LEAD, Duration::from_secs(2));
+
+        let (t0, utc0) = (
+            Instant::now(),
+            std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        );
+        let mut timer = Pomodoro::new();
+        assert!(timer.start(&Settings::default(), t0, utc0));
+        let total_ms = timer.remaining_ms(t0).unwrap();
+        let outside = t0 + Duration::from_millis((total_ms - 2_001) as u64);
+        let inside = t0 + Duration::from_millis((total_ms - 2_000) as u64);
+        let mut session = AppearanceSession::new();
+
+        assert_eq!(
+            session.consider_lead(timer.is_running(), false, remaining(&timer, outside)),
+            LeadAction::Leave
+        );
+        assert!(!session.surface_required());
+
+        assert_eq!(
+            session.consider_lead(timer.is_running(), false, remaining(&timer, inside)),
+            LeadAction::Prepare
+        );
+        assert!(session.surface_required());
+        assert_eq!(
+            session.consider_lead(timer.is_running(), false, remaining(&timer, inside)),
+            LeadAction::Leave
+        );
+        assert!(session.surface_required());
+
+        let begun = session
+            .begin_visit(
+                "random.appearance",
+                Stage::Right,
+                TEST_CHARACTER_ID,
+                inside,
+                false,
+            )
+            .expect("first visit");
+        assert!(session
+            .begin_visit("tray.test", Stage::Left, TEST_CHARACTER_ID, inside, false,)
+            .is_none());
+        assert_eq!(
+            session.consider_lead(true, false, Some(Duration::from_secs(1))),
+            LeadAction::Leave
+        );
+        assert_eq!(
+            session.appearance_id(),
+            Some(begun.start.appearance_id.as_str())
+        );
+
+        session.report(&begun.start.appearance_id, TerminalOutcome::Cancelled);
+        assert!(session.is_idle());
+        assert!(!session.surface_required());
+
+        assert_eq!(
+            session.consider_lead(
+                timer.is_running(),
+                false,
+                Some(Duration::from_millis(1_500)),
+            ),
+            LeadAction::Prepare
+        );
+        timer.snooze(60, utc0);
+        let snoozed = timer
+            .snapshot(inside, utc0 + Duration::from_secs(1))
+            .snoozed;
+        assert!(snoozed);
+        assert!(timer.is_running());
+        assert_eq!(timer.state().phase, IntervalPhase::Work);
+        assert_eq!(
+            session.consider_lead(timer.is_running(), snoozed, Some(Duration::from_secs(1))),
+            LeadAction::Release
+        );
+        assert!(!session.surface_required());
+
+        let mut paused = Pomodoro::new();
+        paused.start(&Settings::default(), t0, utc0);
+        assert_eq!(
+            session.consider_lead(true, false, Some(Duration::from_millis(1_500))),
+            LeadAction::Prepare
+        );
+        paused.pause(inside);
+        assert_eq!(paused.state().status, TimerStatus::Paused);
+        assert_eq!(
+            session.consider_lead(paused.is_running(), false, remaining(&paused, inside)),
+            LeadAction::Release
+        );
+        assert!(!session.surface_required());
+    }
+
+    #[test]
+    fn a_trigger_without_a_first_frame_within_two_seconds_is_missed() {
+        use crate::pomodoro::{CompletionKind, IntervalPhase, Pomodoro, TimerStatus};
+        use crate::settings::Settings;
+
+        assert_eq!(FIRST_FRAME_BUDGET, Duration::from_secs(2));
+
+        let (t0, utc0) = (
+            Instant::now(),
+            std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        );
+        let mut timer = Pomodoro::new();
+        timer.start(&Settings::default(), t0, utc0);
+        let finished = t0 + Duration::from_secs(25 * 60);
+        let finished_utc = utc0 + Duration::from_secs(25 * 60);
+        timer.tick(finished, finished_utc);
+        assert_eq!(timer.state().status, TimerStatus::Ready);
+        assert_eq!(timer.state().phase, IntervalPhase::Break);
+        assert_eq!(timer.snapshot(finished, finished_utc).label, "Break ready");
+        let kind = timer
+            .take_dispatch(true, finished_utc)
+            .expect("idle appearance takes the completion");
+        assert_eq!(kind, CompletionKind::WorkCompleted);
+        assert!(timer.state().pending.is_none());
+        assert!(timer.state().snooze_until_utc_ms.is_none());
+
+        let mut session = AppearanceSession::new();
+        let begun = session
+            .begin_visit(
+                kind.trigger(),
+                Stage::Right,
+                TEST_CHARACTER_ID,
+                finished,
+                false,
+            )
+            .unwrap();
+        assert!(session.surface_required());
+        assert_eq!(
+            session.poll_budget(finished + FIRST_FRAME_BUDGET - Duration::from_millis(1)),
+            BudgetCheck::Pending
+        );
+        let missed = session.poll_budget(finished + FIRST_FRAME_BUDGET);
+        assert_eq!(
+            missed,
+            BudgetCheck::Missed {
+                trigger: kind.trigger().to_string(),
+            }
+        );
+        assert!(missed.missed_trigger().is_some());
+        assert!(!missed.counts_random_presentation());
+        assert!(session.is_idle());
+        assert!(!session.surface_required());
+        assert_eq!(timer.state().status, TimerStatus::Ready);
+        assert_eq!(timer.state().phase, IntervalPhase::Break);
+        assert_eq!(timer.snapshot(finished, finished_utc).label, "Break ready");
+        assert!(timer.state().snooze_until_utc_ms.is_none());
+        let message = missed_appearance_message(kind.trigger());
+        assert!(message.contains("Missed Appearance"));
+        assert!(message.contains("Work completed"));
+        assert!(message.contains(kind.trigger()));
+        assert!(!message.contains("Snooze"));
+        let tray_message = missed_appearance_message(crate::pomodoro::TRIGGER_TRAY_TEST);
+        assert!(tray_message.contains("Make an appearance"));
+        assert!(tray_message.contains(crate::pomodoro::TRIGGER_TRAY_TEST));
+
+        let due = finished;
+        assert!(!frame_deadline_passed(
+            due,
+            due + FIRST_FRAME_BUDGET - Duration::from_millis(1)
+        ));
+        assert!(frame_deadline_passed(due, due + FIRST_FRAME_BUDGET));
+        assert!(frame_deadline_passed(
+            due,
+            due + FIRST_FRAME_BUDGET + Duration::from_millis(1)
+        ));
+
+        let mut late = AppearanceSession::new();
+        let tray = late
+            .begin_visit(
+                crate::pomodoro::TRIGGER_TRAY_TEST,
+                Stage::Right,
+                TEST_CHARACTER_ID,
+                finished,
+                false,
+            )
+            .unwrap();
+        let late_frame =
+            late.note_first_frame(&tray.start.appearance_id, finished + FIRST_FRAME_BUDGET);
+        assert_eq!(
+            late_frame.missed_trigger(),
+            Some(crate::pomodoro::TRIGGER_TRAY_TEST)
+        );
+        assert!(!late_frame.counts_random_presentation());
+        assert!(!late.surface_required());
+        let _ = begun;
+    }
+
+    #[test]
+    fn a_missed_random_due_does_not_increment_the_presented_count() {
+        use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, Utc};
+
+        use crate::random::{RandomSchedule, RandomState, RandomTick, TRIGGER_RANDOM};
+        use crate::settings::Settings;
+
+        fn utc(hour: u32, minute: u32) -> DateTime<Utc> {
+            DateTime::from_naive_utc_and_offset(
+                NaiveDate::from_ymd_opt(2026, 9, 6)
+                    .unwrap()
+                    .and_hms_opt(hour, minute, 0)
+                    .unwrap(),
+                Utc,
+            )
+        }
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let settings = Settings::default();
+        let mut schedule = RandomSchedule::with_fixed_roll(RandomState::default(), 40);
+        let now = utc(10, 0);
+        schedule.tick(
+            &settings,
+            now,
+            offset,
+            crate::random::Constraints {
+                appearance_busy: false,
+                work_running: false,
+                snoozed: false,
+            },
+        );
+        let due = now + ChronoDuration::minutes(40);
+        assert_eq!(
+            schedule.tick(
+                &settings,
+                due,
+                offset,
+                crate::random::Constraints {
+                    appearance_busy: false,
+                    work_running: false,
+                    snoozed: false,
+                },
+            ),
+            RandomTick::Present
+        );
+
+        let started = Instant::now();
+        let mut session = AppearanceSession::new();
+        let begun = session
+            .begin_visit(
+                TRIGGER_RANDOM,
+                Stage::Left,
+                TEST_CHARACTER_ID,
+                started,
+                true,
+            )
+            .unwrap();
+        schedule.accept_due(&settings, due, offset);
+        assert_eq!(schedule.state().presented_count, 0);
+
+        let missed = session.poll_budget(started + FIRST_FRAME_BUDGET);
+        assert_eq!(missed.missed_trigger(), Some(TRIGGER_RANDOM));
+        schedule.record_presentation(missed.counts_random_presentation(), due, offset);
+        assert_eq!(schedule.state().presented_count, 0);
+        assert!(!session.surface_required());
+        assert!(session.is_idle());
+
+        let mut shown = AppearanceSession::new();
+        let shown_visit = shown
+            .begin_visit(
+                TRIGGER_RANDOM,
+                Stage::Right,
+                TEST_CHARACTER_ID,
+                started,
+                true,
+            )
+            .unwrap();
+        let presented = shown.note_first_frame(
+            &shown_visit.start.appearance_id,
+            started + Duration::from_millis(1_500),
+        );
+        assert!(presented.counts_random_presentation());
+        schedule.record_presentation(presented.counts_random_presentation(), due, offset);
+        assert_eq!(schedule.state().presented_count, 1);
+        let duplicate = shown.note_first_frame(
+            &shown_visit.start.appearance_id,
+            started + Duration::from_millis(1_600),
+        );
+        schedule.record_presentation(duplicate.counts_random_presentation(), due, offset);
+        assert_eq!(schedule.state().presented_count, 1);
+        assert!(shown.surface_required());
+        let _ = begun;
+    }
+
+    #[test]
+    fn returning_to_idle_does_not_leave_the_surface_required() {
+        for outcome in [
+            TerminalOutcome::Completed,
+            TerminalOutcome::Cancelled,
+            TerminalOutcome::Failed,
+        ] {
+            let mut session = AppearanceSession::new();
+            let begun = session
+                .begin_visit(
+                    "tray.test",
+                    Stage::Right,
+                    TEST_CHARACTER_ID,
+                    Instant::now(),
+                    false,
+                )
+                .unwrap();
+            assert!(session.surface_required());
+            assert_eq!(
+                session.report(&begun.start.appearance_id, outcome),
+                TerminalEffect::ReturnedToIdle
+            );
+            assert!(session.is_idle());
+            assert!(!session.surface_required());
+            session.on_surface_destroyed();
+            assert!(!session.surface_required());
+            assert!(!session.is_overlay_ready());
+        }
+    }
+
+    fn remaining(timer: &crate::pomodoro::Pomodoro, now: Instant) -> Option<Duration> {
+        timer
+            .remaining_ms(now)
+            .map(|ms| Duration::from_millis(ms.max(0) as u64))
     }
 }

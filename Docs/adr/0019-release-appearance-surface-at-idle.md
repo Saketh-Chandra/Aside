@@ -13,6 +13,6 @@ Keeping the surface hidden was rejected because hiding it does not release that 
 
 ## Consequences
 
-- This is not built. On 2026-11-15 a clean Windows 11 VM, the unsigned installer, idle before any visit: `aside.exe` 26 MB working set, WebView 335.1 MB working set (121.4 MB private), 0.016s CPU over the next second. The hidden surface is not small, so this decision stands. Show-to-first-frame time and the hidden-after-visit sample are still unmeasured.
+- Implemented. The 2026-11-15 unsigned sample held a hidden WebView at 335.1 MB before any visit. On 2026-11-16 the same clean VM, after this lifecycle, idle before any visit was one `aside.exe` at 12.5 MB working set and no WebView process for Aside. Show-to-first-frame time and the hidden-after-visit sample are still unmeasured.
 - A surface that was only partly created is destroyed with the miss, so Idle does not keep it.
 - Scout's model is about 1.1 MB. The slow planning figures in `Docs/research/Performance.md` assume a 30–150 MB model and are the wrong estimate for this budget.

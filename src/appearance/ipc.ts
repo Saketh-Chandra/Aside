@@ -4,6 +4,10 @@ export function reportOverlayReady() {
   return invoke("overlay_ready");
 }
 
+export function reportFirstFrame(appearanceId: string) {
+  return invoke("appearance_frame_presented", { appearanceId });
+}
+
 export function reportAppearanceCompleted(appearanceId: string) {
   return invoke("appearance_completed", { appearanceId });
 }

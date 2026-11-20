@@ -5,6 +5,7 @@ import {
   reportAppearanceCancelled,
   reportAppearanceCompleted,
   reportAppearanceFailed,
+  reportFirstFrame,
   reportOverlayReady,
 } from "./ipc";
 import { useAppearanceStore } from "./store";
@@ -90,6 +91,15 @@ export function useAppearanceRuntime(
         (controllerRef.current = new CharacterController(renderer));
 
       try {
+        renderer.armFirstCharacterFrame(() => {
+          const id = appearanceIdRef.current;
+          if (!id) {
+            return;
+          }
+          void reportFirstFrame(id).catch((error) => {
+            console.error("Failed to report the first Appearance frame.", error);
+          });
+        });
         renderer.startLoop();
         const manifest = await loadPackage(characterId, abort.signal);
         await controller.load(manifest, abort.signal);

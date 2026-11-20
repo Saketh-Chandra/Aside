@@ -26,7 +26,9 @@ pub use validate::{
     CODE_RELOAD_SAME_VERSION,
 };
 
-use install::{copy_package, recover_temp_dirs, remove_dir_nofollow, replace_installed, staging_path};
+use install::{
+    copy_package, recover_temp_dirs, remove_dir_nofollow, replace_installed, staging_path,
+};
 use validate::{validate_package, CODE_IO_ERROR};
 
 const SCOUT_DISPLAY_NAME: &str = "Scout";
@@ -169,14 +171,18 @@ pub fn scan_inventory(
             }
             imported.push(scan_imported(&path, &name, state));
         }
-        imported.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
+        imported.sort_by(|a, b| {
+            a.display_name
+                .to_lowercase()
+                .cmp(&b.display_name.to_lowercase())
+        });
         characters.extend(imported);
     }
 
     let mut selected_id = state.selected_id.clone();
-    let selected_ok = characters.iter().any(|character| {
-        character.id == selected_id && character.available && character.enabled
-    });
+    let selected_ok = characters
+        .iter()
+        .any(|character| character.id == selected_id && character.available && character.enabled);
     if !selected_ok {
         selected_id = SCOUT_ID.to_string();
     }
@@ -322,7 +328,11 @@ pub fn set_character_enabled(
 ) -> Result<CharacterInventory, String> {
     let runtime = app.state::<Runtime>();
     let inventory = current_inventory(&app);
-    let Some(record) = inventory.characters.iter().find(|character| character.id == id) else {
+    let Some(record) = inventory
+        .characters
+        .iter()
+        .find(|character| character.id == id)
+    else {
         return Err("That Character is not installed.".into());
     };
     if record.source != CharacterSource::Imported {
@@ -344,7 +354,11 @@ pub fn select_character(id: String, app: AppHandle) -> Result<CharacterInventory
 
 pub fn select_character_id(app: &AppHandle, id: &str) -> Result<CharacterInventory, String> {
     let inventory = current_inventory(app);
-    let Some(record) = inventory.characters.iter().find(|character| character.id == id) else {
+    let Some(record) = inventory
+        .characters
+        .iter()
+        .find(|character| character.id == id)
+    else {
         return Err("That Character is not installed.".into());
     };
     if !record.available {
@@ -453,7 +467,12 @@ fn reload_from(
     source: &Path,
     confirm_version: bool,
 ) -> MutationResult {
-    let Some(record) = ctx.inventory.characters.iter().find(|character| character.id == id) else {
+    let Some(record) = ctx
+        .inventory
+        .characters
+        .iter()
+        .find(|character| character.id == id)
+    else {
         return failed(
             ctx.app,
             vec![Diagnostic::new(
@@ -522,7 +541,12 @@ fn reload_from(
 }
 
 fn remove_now(ctx: &MutationCtx<'_>, id: &str) -> MutationResult {
-    let Some(record) = ctx.inventory.characters.iter().find(|character| character.id == id) else {
+    let Some(record) = ctx
+        .inventory
+        .characters
+        .iter()
+        .find(|character| character.id == id)
+    else {
         return failed(
             ctx.app,
             vec![Diagnostic::new(
@@ -542,10 +566,7 @@ fn remove_now(ctx: &MutationCtx<'_>, id: &str) -> MutationResult {
     }
 
     if character_is_busy(ctx.app, id) {
-        replace_pending(
-            ctx.app,
-            PendingPackageOp::Remove { id: id.to_string() },
-        );
+        replace_pending(ctx.app, PendingPackageOp::Remove { id: id.to_string() });
         return waiting(ctx.app);
     }
 
@@ -646,8 +667,7 @@ fn import_context(inventory: &CharacterInventory) -> ValidationContext {
 fn is_version_confirmation(diagnostics: &[Diagnostic]) -> bool {
     !diagnostics.is_empty()
         && diagnostics.iter().all(|diagnostic| {
-            diagnostic.code == CODE_RELOAD_SAME_VERSION
-                || diagnostic.code == CODE_RELOAD_DOWNGRADE
+            diagnostic.code == CODE_RELOAD_SAME_VERSION || diagnostic.code == CODE_RELOAD_DOWNGRADE
         })
 }
 
@@ -854,10 +874,7 @@ fn resolved_from(record: &CharacterRecord) -> Result<ResolvedCharacter, String> 
     Ok(ResolvedCharacter {
         id: record.id.clone(),
         display_name: record.display_name.clone(),
-        version: record
-            .version
-            .clone()
-            .unwrap_or_else(|| "0.0.0".into()),
+        version: record.version.clone().unwrap_or_else(|| "0.0.0".into()),
         model: record
             .model
             .clone()
@@ -878,13 +895,10 @@ fn resolved_from(record: &CharacterRecord) -> Result<ResolvedCharacter, String> 
 }
 
 fn package_format_doc_path(app: &AppHandle) -> PathBuf {
-    if let Ok(path) = app
-        .path()
-        .resolve(
-            "CHARACTER_PACKAGE_FORMAT_1.md",
-            tauri::path::BaseDirectory::Resource,
-        )
-    {
+    if let Ok(path) = app.path().resolve(
+        "CHARACTER_PACKAGE_FORMAT_1.md",
+        tauri::path::BaseDirectory::Resource,
+    ) {
         if path.exists() {
             return path;
         }

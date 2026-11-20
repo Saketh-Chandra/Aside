@@ -83,11 +83,7 @@ pub fn replace_installed(staging: &Path, dest: &Path) -> Result<(), Diagnostic> 
         Ok(()) => {
             let _ = remove_dir_nofollow(&backup);
             if let Some(staging_parent) = staging.parent() {
-                if staging_parent
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    == Some(".staging")
-                {
+                if staging_parent.file_name().and_then(|name| name.to_str()) == Some(".staging") {
                     let _ = fs::remove_dir(staging_parent);
                 }
             }

@@ -202,7 +202,12 @@ impl Pomodoro {
         self.state.status == TimerStatus::Running && self.state.phase == IntervalPhase::Work
     }
 
-    pub fn start(&mut self, settings: &Settings, now_instant: Instant, now_utc: SystemTime) -> bool {
+    pub fn start(
+        &mut self,
+        settings: &Settings,
+        now_instant: Instant,
+        now_utc: SystemTime,
+    ) -> bool {
         self.expire_snooze(now_utc);
         match self.state.status {
             TimerStatus::Ready => {
@@ -232,7 +237,9 @@ impl Pomodoro {
             return false;
         }
 
-        let remaining = self.remaining_duration(now_instant).unwrap_or(Duration::ZERO);
+        let remaining = self
+            .remaining_duration(now_instant)
+            .unwrap_or(Duration::ZERO);
         self.state.status = TimerStatus::Paused;
         self.state.deadline_utc_ms = None;
         self.state.remaining_ms = Some(remaining.as_millis() as i64);
@@ -295,17 +302,13 @@ impl Pomodoro {
 
     pub fn take_dispatch(
         &mut self,
-        overlay_ready: bool,
         appearance_idle: bool,
         now_utc: SystemTime,
     ) -> Option<CompletionKind> {
         self.expire_snooze(now_utc);
         self.expire_pending(now_utc);
 
-        if self.state.pending.is_none() || self.is_snoozed(now_utc) {
-            return None;
-        }
-        if !overlay_ready || !appearance_idle {
+        if self.state.pending.is_none() || self.is_snoozed(now_utc) || !appearance_idle {
             return None;
         }
 
@@ -370,15 +373,29 @@ impl Pomodoro {
         let now_ms = to_utc_ms(now_utc);
         if now_ms < deadline_ms {
             let remaining = Duration::from_millis((deadline_ms - now_ms) as u64);
-            self.begin_running(self.state.duration_minutes.max(1), remaining, now_instant, now_utc);
+            self.begin_running(
+                self.state.duration_minutes.max(1),
+                remaining,
+                now_instant,
+                now_utc,
+            );
             TickOutcome::None
         } else {
             let overdue = now_ms - deadline_ms;
-            self.complete(now_utc, overdue <= GRACE_MS)
+            self.complete_at(now_utc, overdue <= GRACE_MS, deadline_ms)
         }
     }
 
     fn complete(&mut self, now_utc: SystemTime, appearance_eligible: bool) -> TickOutcome {
+        self.complete_at(now_utc, appearance_eligible, to_utc_ms(now_utc))
+    }
+
+    fn complete_at(
+        &mut self,
+        now_utc: SystemTime,
+        appearance_eligible: bool,
+        due_utc_ms: i64,
+    ) -> TickOutcome {
         let completed_phase = self.state.phase;
         let kind = CompletionKind::from_phase(completed_phase);
         let snoozed = self.is_snoozed(now_utc);
@@ -393,7 +410,7 @@ impl Pomodoro {
         if appearance_eligible && !snoozed {
             self.state.pending = Some(PendingCompletion {
                 kind,
-                accepted_at_utc_ms: to_utc_ms(now_utc),
+                accepted_at_utc_ms: due_utc_ms,
             });
         } else {
             self.state.pending = None;
@@ -463,6 +480,13 @@ pub fn format_snooze_action(minutes: u32) -> String {
     }
 }
 
+pub fn system_time_from_utc_ms(ms: i64) -> SystemTime {
+    if ms <= 0 {
+        return UNIX_EPOCH;
+    }
+    UNIX_EPOCH + Duration::from_millis(ms as u64)
+}
+
 pub fn to_utc_ms(time: SystemTime) -> i64 {
     match time.duration_since(UNIX_EPOCH) {
         Ok(duration) => duration.as_millis() as i64,
@@ -476,7 +500,10 @@ mod tests {
     use crate::settings::Settings;
 
     fn clocks() -> (Instant, SystemTime) {
-        (Instant::now(), SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000))
+        (
+            Instant::now(),
+            SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        )
     }
 
     fn settings() -> Settings {
@@ -527,8 +554,14 @@ mod tests {
         let (t0, utc0) = clocks();
         let mut timer = Pomodoro::new();
         timer.start(&settings(), t0, utc0);
-        let outcome = timer.tick(t0 + Duration::from_secs(25 * 60), utc0 + Duration::from_secs(25 * 60));
-        assert_eq!(outcome, TickOutcome::Completed(CompletionKind::WorkCompleted));
+        let outcome = timer.tick(
+            t0 + Duration::from_secs(25 * 60),
+            utc0 + Duration::from_secs(25 * 60),
+        );
+        assert_eq!(
+            outcome,
+            TickOutcome::Completed(CompletionKind::WorkCompleted)
+        );
         assert_eq!(timer.state().phase, IntervalPhase::Break);
         assert_eq!(timer.state().status, TimerStatus::Ready);
         assert_eq!(
@@ -543,8 +576,14 @@ mod tests {
         let mut timer = Pomodoro::new();
         timer.state.phase = IntervalPhase::Break;
         timer.start(&settings(), t0, utc0);
-        let outcome = timer.tick(t0 + Duration::from_secs(5 * 60), utc0 + Duration::from_secs(5 * 60));
-        assert_eq!(outcome, TickOutcome::Completed(CompletionKind::BreakCompleted));
+        let outcome = timer.tick(
+            t0 + Duration::from_secs(5 * 60),
+            utc0 + Duration::from_secs(5 * 60),
+        );
+        assert_eq!(
+            outcome,
+            TickOutcome::Completed(CompletionKind::BreakCompleted)
+        );
         assert_eq!(timer.state().phase, IntervalPhase::Work);
         assert_eq!(timer.state().status, TimerStatus::Ready);
     }
@@ -555,8 +594,14 @@ mod tests {
         let mut timer = Pomodoro::new();
         timer.start(&settings(), t0, utc0);
         timer.snooze(60, utc0);
-        let outcome = timer.tick(t0 + Duration::from_secs(25 * 60), utc0 + Duration::from_secs(25 * 60));
-        assert_eq!(outcome, TickOutcome::Completed(CompletionKind::WorkCompleted));
+        let outcome = timer.tick(
+            t0 + Duration::from_secs(25 * 60),
+            utc0 + Duration::from_secs(25 * 60),
+        );
+        assert_eq!(
+            outcome,
+            TickOutcome::Completed(CompletionKind::WorkCompleted)
+        );
         assert!(timer.state().pending.is_none());
         assert_eq!(timer.state().phase, IntervalPhase::Break);
     }
@@ -566,7 +611,10 @@ mod tests {
         let (t0, utc0) = clocks();
         let mut timer = Pomodoro::new();
         timer.start(&settings(), t0, utc0);
-        timer.tick(t0 + Duration::from_secs(25 * 60), utc0 + Duration::from_secs(25 * 60));
+        timer.tick(
+            t0 + Duration::from_secs(25 * 60),
+            utc0 + Duration::from_secs(25 * 60),
+        );
         assert!(timer.state().pending.is_some());
         timer.start(&settings(), t0, utc0);
         assert!(timer.state().pending.is_none());
@@ -579,11 +627,35 @@ mod tests {
         let (t0, utc0) = clocks();
         let mut timer = Pomodoro::new();
         timer.start(&settings(), t0, utc0);
-        timer.tick(t0 + Duration::from_secs(25 * 60), utc0 + Duration::from_secs(25 * 60));
+        timer.tick(
+            t0 + Duration::from_secs(25 * 60),
+            utc0 + Duration::from_secs(25 * 60),
+        );
         assert!(timer.reset());
         assert_eq!(timer.state().phase, IntervalPhase::Work);
         assert_eq!(timer.state().status, TimerStatus::Ready);
         assert!(timer.state().pending.is_none());
+    }
+
+    #[test]
+    fn a_recovered_completion_stays_due_at_the_original_deadline() {
+        let (t0, utc0) = clocks();
+        let mut timer = Pomodoro::new();
+        timer.start(&settings(), t0, utc0);
+        let deadline = timer.state().deadline_utc_ms.unwrap();
+        let restored = timer.state().clone();
+        let resume_utc = from_ms(deadline + 90_000);
+        let restored_timer = Pomodoro::from_saved(restored, t0, resume_utc);
+        assert_eq!(restored_timer.state().phase, IntervalPhase::Break);
+        assert_eq!(restored_timer.state().status, TimerStatus::Ready);
+        assert_eq!(
+            restored_timer
+                .state()
+                .pending
+                .as_ref()
+                .map(|pending| pending.accepted_at_utc_ms),
+            Some(deadline)
+        );
     }
 
     #[test]
@@ -597,7 +669,11 @@ mod tests {
         let restored_timer = Pomodoro::from_saved(restored, t0, resume_utc);
         assert_eq!(restored_timer.state().phase, IntervalPhase::Break);
         assert_eq!(
-            restored_timer.state().pending.as_ref().map(|pending| pending.kind),
+            restored_timer
+                .state()
+                .pending
+                .as_ref()
+                .map(|pending| pending.kind),
             Some(CompletionKind::WorkCompleted)
         );
     }
@@ -637,7 +713,10 @@ mod tests {
         let t1 = t0 + Duration::from_millis(250);
         let utc1 = utc0 + Duration::from_secs(25 * 60);
         let outcome = timer.tick(t1, utc1);
-        assert_eq!(outcome, TickOutcome::Completed(CompletionKind::WorkCompleted));
+        assert_eq!(
+            outcome,
+            TickOutcome::Completed(CompletionKind::WorkCompleted)
+        );
     }
 
     #[test]
@@ -653,23 +732,24 @@ mod tests {
     }
 
     #[test]
-    fn take_dispatch_is_at_most_once_and_requires_idle_overlay() {
+    fn take_dispatch_is_at_most_once_and_waits_until_the_appearance_is_idle() {
         let (t0, utc0) = clocks();
         let mut timer = Pomodoro::new();
         timer.start(&settings(), t0, utc0);
-        timer.tick(t0 + Duration::from_secs(25 * 60), utc0 + Duration::from_secs(25 * 60));
+        timer.tick(
+            t0 + Duration::from_secs(25 * 60),
+            utc0 + Duration::from_secs(25 * 60),
+        );
 
-        assert!(timer.take_dispatch(false, true, utc0).is_none());
-        assert!(timer.state().pending.is_some());
-        assert!(timer.take_dispatch(true, false, utc0).is_none());
+        assert!(timer.take_dispatch(false, utc0).is_none());
         assert!(timer.state().pending.is_some());
 
         assert_eq!(
-            timer.take_dispatch(true, true, utc0),
+            timer.take_dispatch(true, utc0),
             Some(CompletionKind::WorkCompleted)
         );
         assert!(timer.state().pending.is_none());
-        assert!(timer.take_dispatch(true, true, utc0).is_none());
+        assert!(timer.take_dispatch(true, utc0).is_none());
     }
 
     #[test]
@@ -677,8 +757,12 @@ mod tests {
         let (t0, utc0) = clocks();
         let mut timer = Pomodoro::new();
         timer.start(&settings(), t0, utc0);
-        timer.tick(t0 + Duration::from_secs(25 * 60), utc0 + Duration::from_secs(25 * 60));
-        let later = utc0 + Duration::from_secs(25 * 60) + Duration::from_millis((GRACE_MS + 1) as u64);
+        timer.tick(
+            t0 + Duration::from_secs(25 * 60),
+            utc0 + Duration::from_secs(25 * 60),
+        );
+        let later =
+            utc0 + Duration::from_secs(25 * 60) + Duration::from_millis((GRACE_MS + 1) as u64);
         timer.tick(t0, later);
         assert!(timer.state().pending.is_none());
     }

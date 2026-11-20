@@ -240,14 +240,8 @@ fn perform(app: &AppHandle, command: &Command) -> Result<Perform, String> {
 #[cfg(debug_assertions)]
 fn start_visit(app: &AppHandle, trigger: &str) -> Result<(), String> {
     let runtime = app.state::<Runtime>();
-    let (ready, idle) = {
-        let appearance = lock(&runtime.appearance);
-        (appearance.is_overlay_ready(), appearance.is_idle())
-    };
+    let idle = lock(&runtime.appearance).is_idle();
     drop(runtime);
-    if !ready {
-        return Err("The overlay is not ready yet.".into());
-    }
     if !idle {
         return Err("An Appearance is already in progress.".into());
     }
@@ -551,19 +545,6 @@ fn flush_pending_command(app: &AppHandle) {
     let Some(command) = lock(&PENDING).take() else {
         return;
     };
-    if visit_trigger(&command).is_some() {
-        let ready = app
-            .try_state::<Runtime>()
-            .map(|runtime| {
-                let appearance = lock(&runtime.appearance);
-                appearance.is_overlay_ready()
-            })
-            .unwrap_or(false);
-        if !ready {
-            *lock(&PENDING) = Some(command);
-            return;
-        }
-    }
     match perform(app, &command) {
         Ok(Perform::Quit) => app.exit(0),
         Ok(Perform::Done) => {}
