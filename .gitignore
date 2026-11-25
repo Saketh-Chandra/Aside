@@ -32,6 +32,10 @@ Docs/asserts/*.glb
 # Characters folder is a local test folder for the characters
 .characters
 
+# Local VM scripts and the lab agent. They stay on this machine.
+.cursor/TempScript/
+.cursor/agents/win11-vm.md
+
 # Blender working previews and autosaves; keep rubber-ducky.blend
 blender/*.png
 blender/*.blend1

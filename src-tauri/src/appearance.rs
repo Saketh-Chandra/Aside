@@ -212,21 +212,23 @@ impl AppearanceSession {
         }
     }
 
-    /// Prepare only while a running, unsnoozed interval is inside its last 2 seconds
-    /// and no visit is already using the surface.
+    /// Prepare while Idle when a Pomodoro is inside its last 2 seconds, or a random
+    /// deadline is inside that same lead. A visit already using the surface is left alone.
     pub fn consider_lead(
         &mut self,
         running: bool,
         snoozed: bool,
         remaining: Option<Duration>,
+        random_hold: bool,
     ) -> LeadAction {
         if !self.is_idle() {
             return LeadAction::Leave;
         }
 
-        let within_lead = running
-            && !snoozed
-            && remaining.is_some_and(|left| left > Duration::ZERO && left <= SURFACE_LEAD);
+        let within_lead = random_hold
+            || (running
+                && !snoozed
+                && remaining.is_some_and(|left| left > Duration::ZERO && left <= SURFACE_LEAD));
         if within_lead {
             if self.prepared {
                 return LeadAction::Leave;
@@ -592,18 +594,18 @@ mod tests {
         let mut session = AppearanceSession::new();
 
         assert_eq!(
-            session.consider_lead(timer.is_running(), false, remaining(&timer, outside)),
+            session.consider_lead(timer.is_running(), false, remaining(&timer, outside), false),
             LeadAction::Leave
         );
         assert!(!session.surface_required());
 
         assert_eq!(
-            session.consider_lead(timer.is_running(), false, remaining(&timer, inside)),
+            session.consider_lead(timer.is_running(), false, remaining(&timer, inside), false),
             LeadAction::Prepare
         );
         assert!(session.surface_required());
         assert_eq!(
-            session.consider_lead(timer.is_running(), false, remaining(&timer, inside)),
+            session.consider_lead(timer.is_running(), false, remaining(&timer, inside), false),
             LeadAction::Leave
         );
         assert!(session.surface_required());
@@ -621,7 +623,7 @@ mod tests {
             .begin_visit("tray.test", Stage::Left, TEST_CHARACTER_ID, inside, false,)
             .is_none());
         assert_eq!(
-            session.consider_lead(true, false, Some(Duration::from_secs(1))),
+            session.consider_lead(true, false, Some(Duration::from_secs(1)), false),
             LeadAction::Leave
         );
         assert_eq!(
@@ -638,6 +640,7 @@ mod tests {
                 timer.is_running(),
                 false,
                 Some(Duration::from_millis(1_500)),
+                false,
             ),
             LeadAction::Prepare
         );
@@ -649,7 +652,7 @@ mod tests {
         assert!(timer.is_running());
         assert_eq!(timer.state().phase, IntervalPhase::Work);
         assert_eq!(
-            session.consider_lead(timer.is_running(), snoozed, Some(Duration::from_secs(1))),
+            session.consider_lead(timer.is_running(), snoozed, Some(Duration::from_secs(1)), false),
             LeadAction::Release
         );
         assert!(!session.surface_required());
@@ -657,13 +660,39 @@ mod tests {
         let mut paused = Pomodoro::new();
         paused.start(&Settings::default(), t0, utc0);
         assert_eq!(
-            session.consider_lead(true, false, Some(Duration::from_millis(1_500))),
+            session.consider_lead(true, false, Some(Duration::from_millis(1_500)), false),
             LeadAction::Prepare
         );
         paused.pause(inside);
         assert_eq!(paused.state().status, TimerStatus::Paused);
         assert_eq!(
-            session.consider_lead(paused.is_running(), false, remaining(&paused, inside)),
+            session.consider_lead(paused.is_running(), false, remaining(&paused, inside), false),
+            LeadAction::Release
+        );
+        assert!(!session.surface_required());
+    }
+
+    #[test]
+    fn a_random_deadline_inside_the_lead_holds_the_surface() {
+        let mut session = AppearanceSession::new();
+        assert_eq!(
+            session.consider_lead(false, false, None, true),
+            LeadAction::Prepare
+        );
+        assert!(session.surface_required());
+        assert_eq!(
+            session.consider_lead(false, false, None, true),
+            LeadAction::Leave
+        );
+
+        assert_eq!(
+            session.consider_lead(true, false, Some(Duration::from_secs(1)), false),
+            LeadAction::Leave
+        );
+        assert!(session.surface_required());
+
+        assert_eq!(
+            session.consider_lead(false, false, None, false),
             LeadAction::Release
         );
         assert!(!session.surface_required());

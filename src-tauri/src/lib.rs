@@ -19,9 +19,9 @@ use std::{
 use appearance::{
     frame_deadline_passed, missed_appearance_message, AppearanceSession, BudgetCheck, LeadAction,
     Stage, TerminalEffect, TerminalOutcome, CANCEL_WATCHDOG_MS, DEV_CHARACTER_ID,
-    FIRST_FRAME_BUDGET, TEST_CHARACTER_ID,
+    FIRST_FRAME_BUDGET, SURFACE_LEAD, TEST_CHARACTER_ID,
 };
-use chrono::Utc;
+use chrono::{DateTime, FixedOffset, Utc};
 use persist::{
     character_state_path, random_state_path, settings_path, timer_state_path, write_json,
 };
@@ -461,6 +461,25 @@ fn try_dispatch(app: &AppHandle) {
     }
 }
 
+/// A random deadline still inside the first-frame budget keeps `due`.
+/// One that already spent the budget is not a visit: roll the next deadline
+/// and leave the presented count unchanged.
+fn due_if_frame_budget_remains(
+    schedule: &mut RandomSchedule,
+    settings: &Settings,
+    now_utc: DateTime<Utc>,
+    offset: FixedOffset,
+    due: Instant,
+    noticed_at: Instant,
+) -> Option<Instant> {
+    if frame_deadline_passed(due, noticed_at) {
+        schedule.accept_due(settings, now_utc, offset);
+        None
+    } else {
+        Some(due)
+    }
+}
+
 fn tick_random(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
     let settings = lock(&runtime.settings).clone();
@@ -491,11 +510,17 @@ fn tick_random(app: &AppHandle) {
             .try_state::<Runtime>()
             .and_then(|runtime| lock(&runtime.random).state().next_deadline_utc_ms);
         let due = due_instant(due_ms.map(age_of_utc_ms).unwrap_or(Duration::ZERO));
-        let attempt = start_appearance_at(app, TRIGGER_RANDOM, true, due);
-        if !matches!(attempt, VisitAttempt::Rejected) {
-            let runtime = app.state::<Runtime>();
-            let settings = lock(&runtime.settings).clone();
-            lock(&runtime.random).accept_due(&settings, now, offset);
+        let visit_due = {
+            let mut schedule = lock(&runtime.random);
+            due_if_frame_budget_remains(&mut schedule, &settings, now, offset, due, Instant::now())
+        };
+        if let Some(due) = visit_due {
+            let attempt = start_appearance_at(app, TRIGGER_RANDOM, true, due);
+            if !matches!(attempt, VisitAttempt::Rejected) {
+                let runtime = app.state::<Runtime>();
+                let settings = lock(&runtime.settings).clone();
+                lock(&runtime.random).accept_due(&settings, now, offset);
+            }
         }
     }
     if before != *lock(&runtime.random).state() {
@@ -527,19 +552,30 @@ fn reconcile_lead(app: &AppHandle) {
     let Some(runtime) = app.try_state::<Runtime>() else {
         return;
     };
-    let (running, snoozed, remaining) = {
+    let (running, work_running, snoozed, remaining) = {
         let pomodoro = lock(&runtime.pomodoro);
         let now = Instant::now();
         let snoozed = pomodoro.snapshot(now, SystemTime::now()).snoozed;
         (
             pomodoro.is_running(),
+            pomodoro.is_running_work(),
             snoozed,
             pomodoro
                 .remaining_ms(now)
                 .map(|ms| Duration::from_millis(ms.max(0) as u64)),
         )
     };
-    let action = lock(&runtime.appearance).consider_lead(running, snoozed, remaining);
+    let settings = lock(&runtime.settings).clone();
+    let random_hold = lock(&runtime.random).wants_surface_lead(
+        &settings,
+        Utc::now(),
+        local_offset(),
+        chrono::Duration::milliseconds(SURFACE_LEAD.as_millis() as i64),
+        work_running,
+        snoozed,
+    );
+    let action =
+        lock(&runtime.appearance).consider_lead(running, snoozed, remaining, random_hold);
     drop(runtime);
     match action {
         LeadAction::Prepare => prepare_overlay(app),

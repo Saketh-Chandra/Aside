@@ -204,6 +204,42 @@ impl RandomSchedule {
         self.schedule_next(settings, now, offset, Some(cooldown));
     }
 
+    /// The surface lead for a random deadline that is still ahead and would be allowed.
+    pub fn wants_surface_lead(
+        &self,
+        settings: &Settings,
+        now: DateTime<Utc>,
+        offset: FixedOffset,
+        lead: Duration,
+        work_running: bool,
+        snoozed: bool,
+    ) -> bool {
+        if !settings.random_enabled || work_running || snoozed {
+            return false;
+        }
+        if self.state.presented_count >= settings.random_daily_cap {
+            return false;
+        }
+        if self
+            .state
+            .cooldown_until_utc_ms
+            .is_some_and(|until| now.timestamp_millis() < until)
+        {
+            return false;
+        }
+        let Some(deadline_ms) = self.state.next_deadline_utc_ms else {
+            return false;
+        };
+        let Some(deadline) = utc_from_millis(deadline_ms) else {
+            return false;
+        };
+        let remaining_ms = deadline.timestamp_millis() - now.timestamp_millis();
+        if remaining_ms <= 0 || remaining_ms > lead.num_milliseconds() {
+            return false;
+        }
+        in_active_hours(deadline.with_timezone(&offset), settings)
+    }
+
     pub fn ensure_scheduled(
         &mut self,
         settings: &Settings,
@@ -562,5 +598,146 @@ mod tests {
         assert!(schedule.state().next_deadline_utc_ms.unwrap() > due.timestamp_millis());
         schedule.record_presentation(false, due, offset());
         assert_eq!(schedule.state().presented_count, 0);
+    }
+
+    #[test]
+    fn a_random_deadline_at_least_two_seconds_old_is_rescheduled_and_not_presented() {
+        let mut schedule = RandomSchedule::with_fixed_roll(RandomState::default(), 40);
+        let settings = settings();
+        let now = utc(2026, 9, 6, 10, 0);
+        schedule.tick(&settings, now, offset(), idle());
+        let due_at = now + Duration::minutes(40);
+        assert_eq!(
+            schedule.tick(&settings, due_at, offset(), idle()),
+            RandomTick::Present
+        );
+        let saved = schedule.state().next_deadline_utc_ms;
+        let noticed = std::time::Instant::now();
+        let due = noticed
+            .checked_sub(crate::appearance::FIRST_FRAME_BUDGET)
+            .unwrap();
+        let present = crate::due_if_frame_budget_remains(
+            &mut schedule,
+            &settings,
+            due_at,
+            offset(),
+            due,
+            noticed,
+        );
+        assert!(present.is_none());
+        assert_eq!(schedule.state().presented_count, 0);
+        assert_ne!(schedule.state().next_deadline_utc_ms, saved);
+        assert!(schedule.state().next_deadline_utc_ms.unwrap() > due_at.timestamp_millis());
+    }
+
+    #[test]
+    fn a_random_deadline_inside_the_frame_budget_keeps_its_due() {
+        let mut schedule = RandomSchedule::with_fixed_roll(RandomState::default(), 40);
+        let settings = settings();
+        let now = utc(2026, 9, 6, 10, 0);
+        schedule.tick(&settings, now, offset(), idle());
+        let due_at = now + Duration::minutes(40);
+        assert_eq!(
+            schedule.tick(&settings, due_at, offset(), idle()),
+            RandomTick::Present
+        );
+        let saved = schedule.state().next_deadline_utc_ms;
+        let noticed = std::time::Instant::now();
+        let due = noticed
+            .checked_sub(
+                crate::appearance::FIRST_FRAME_BUDGET - std::time::Duration::from_millis(1),
+            )
+            .unwrap();
+        let present = crate::due_if_frame_budget_remains(
+            &mut schedule,
+            &settings,
+            due_at,
+            offset(),
+            due,
+            noticed,
+        );
+        assert_eq!(present, Some(due));
+        assert_ne!(present, Some(noticed));
+        assert_eq!(schedule.state().presented_count, 0);
+        assert_eq!(schedule.state().next_deadline_utc_ms, saved);
+    }
+
+    fn schedule_due_in(now: DateTime<Utc>, ms: i64) -> RandomSchedule {
+        let mut state = RandomState::default();
+        state.count_day = now.date_naive().to_string();
+        state.next_deadline_utc_ms = Some((now + Duration::milliseconds(ms)).timestamp_millis());
+        RandomSchedule::from_saved(state)
+    }
+
+    #[test]
+    fn a_random_deadline_inside_two_seconds_wants_the_surface() {
+        let now = utc(2026, 9, 6, 10, 0);
+        let lead = Duration::seconds(2);
+        let settings = settings();
+        assert!(schedule_due_in(now, 1_500).wants_surface_lead(
+            &settings,
+            now,
+            offset(),
+            lead,
+            false,
+            false
+        ));
+        assert!(schedule_due_in(now, 2_000).wants_surface_lead(
+            &settings,
+            now,
+            offset(),
+            lead,
+            false,
+            false
+        ));
+        assert!(!schedule_due_in(now, 2_001).wants_surface_lead(
+            &settings,
+            now,
+            offset(),
+            lead,
+            false,
+            false
+        ));
+        assert!(!schedule_due_in(now, 0).wants_surface_lead(
+            &settings,
+            now,
+            offset(),
+            lead,
+            false,
+            false
+        ));
+    }
+
+    #[test]
+    fn a_random_lead_waits_when_the_visit_would_not_be_allowed() {
+        let now = utc(2026, 9, 6, 10, 0);
+        let lead = Duration::seconds(2);
+        let settings = settings();
+        let schedule = schedule_due_in(now, 1_500);
+        assert!(!schedule.wants_surface_lead(&settings, now, offset(), lead, true, false));
+        assert!(!schedule.wants_surface_lead(&settings, now, offset(), lead, false, true));
+
+        let mut disabled = settings.clone();
+        disabled.random_enabled = false;
+        assert!(!schedule.wants_surface_lead(&disabled, now, offset(), lead, false, false));
+
+        let mut capped = schedule_due_in(now, 1_500);
+        capped.state.presented_count = settings.random_daily_cap;
+        assert!(!capped.wants_surface_lead(&settings, now, offset(), lead, false, false));
+
+        let mut cooling = schedule_due_in(now, 1_500);
+        cooling.state.cooldown_until_utc_ms =
+            Some((now + Duration::minutes(1)).timestamp_millis());
+        assert!(!cooling.wants_surface_lead(&settings, now, offset(), lead, false, false));
+
+        let early = utc(2026, 9, 6, 8, 0);
+        assert!(!schedule_due_in(early, 1_500).wants_surface_lead(
+            &settings,
+            early,
+            offset(),
+            lead,
+            false,
+            false
+        ));
     }
 }
