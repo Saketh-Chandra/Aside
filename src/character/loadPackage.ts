@@ -62,8 +62,9 @@ export async function loadPackage(
     throw new DOMException("The operation was aborted.", "AbortError");
   }
 
+  const plays = resolvedPlays(resolved.plays);
   const manifest = parsePackageManifest({
-    format: 1,
+    format: plays ? 3 : 1,
     id: resolved.id,
     displayName: resolved.displayName,
     version: resolved.version,
@@ -72,8 +73,9 @@ export async function loadPackage(
     model: resolved.model,
     visit: resolved.visit,
     animations: resolved.animations,
-    dialogue: resolved.dialogue ?? {},
+    dialogue: plays ? dialogueLists(resolved.dialogue) : (resolved.dialogue ?? {}),
     presentation: resolved.presentation ?? {},
+    ...(plays ? { plays } : {}),
   });
 
   if (resolved.bundled) {
@@ -85,6 +87,62 @@ export async function loadPackage(
   }
 
   return hydratePackage(manifest, packageId, convertFileSrc(resolved.modelPath));
+}
+
+export const PREVIEW_PACKAGE_ID = "preview";
+
+export function manifestFromPreview(
+  preview: {
+    displayName: string;
+    visit: CharacterManifest["visit"];
+    idle: string;
+    talk: string;
+    walk?: string;
+    talkPlays?: number;
+    entrancePlays?: number;
+    idlePlays?: number;
+  },
+  modelUrl: string,
+): CharacterManifest {
+  const plays = previewPlays(preview);
+  return hydratePackage(
+    parsePackageManifest({
+      format: plays ? 3 : 1,
+      id: PREVIEW_PACKAGE_ID,
+      displayName: preview.displayName,
+      version: "0.1.0",
+      model: "character.glb",
+      visit: preview.visit,
+      animations: {
+        idle: preview.idle,
+        talk: preview.talk,
+        ...(preview.walk ? { walk: preview.walk } : {}),
+      },
+      ...(plays ? { plays } : {}),
+    }),
+    PREVIEW_PACKAGE_ID,
+    modelUrl,
+  );
+}
+
+function previewPlays(preview: {
+  visit: CharacterManifest["visit"];
+  talkPlays?: number;
+  entrancePlays?: number;
+  idlePlays?: number;
+}): { talk: number; walk?: number; idle?: number } | undefined {
+  const talk = preview.talkPlays ?? 1;
+  const entrance = preview.entrancePlays ?? 1;
+  const walkOn = preview.visit.includes("walk-on");
+  if (talk === 1 && preview.idlePlays === undefined && (!walkOn || entrance === 1)) {
+    return undefined;
+  }
+
+  return {
+    talk,
+    ...(walkOn ? { walk: entrance } : {}),
+    ...(preview.idlePlays !== undefined ? { idle: preview.idlePlays } : {}),
+  };
 }
 
 type ImportedCharacter = {
@@ -100,4 +158,33 @@ type ImportedCharacter = {
   animations: CharacterManifest["animations"];
   dialogue?: CharacterManifest["dialogue"];
   presentation?: CharacterManifest["presentation"];
+  plays?: {
+    talk: number;
+    walk?: number | null;
+    idle?: number | null;
+  } | null;
 };
+
+function resolvedPlays(
+  plays: ImportedCharacter["plays"],
+): { talk: number; walk?: number; idle?: number } | undefined {
+  if (!plays) {
+    return undefined;
+  }
+
+  return {
+    talk: plays.talk,
+    ...(plays.walk != null ? { walk: plays.walk } : {}),
+    ...(plays.idle != null ? { idle: plays.idle } : {}),
+  };
+}
+
+function dialogueLists(
+  dialogue: CharacterManifest["dialogue"] | undefined,
+): CharacterManifest["dialogue"] {
+  const lists: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(dialogue ?? {})) {
+    lists[key] = typeof value === "string" ? [value] : value;
+  }
+  return lists as CharacterManifest["dialogue"];
+}

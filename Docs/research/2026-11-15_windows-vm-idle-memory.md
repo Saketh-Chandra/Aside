@@ -78,8 +78,10 @@ PID 4692 is the process the other five were started from. Its parent, 2676, was 
 | 2026-10-21 | `tauri dev` on the dev machine | Hidden before the first visit | 31.2 MB | 327.9 MB | 156.9 MB | 0.031s |
 | 2026-10-21 | `tauri dev` | Hidden after the second visit | 31.4 MB | 375.3 MB | 205.5 MB | 0s |
 | **2026-11-15** | **unsigned installer, clean VM** | **Hidden before any visit** | **26.0 MB** | **335.1 MB** | **121.4 MB** | **0.016s** |
+| 2026-11-16 | unsigned installer, clean VM | Idle before any visit, surface released | 12.5 MB | 0 MB | 0 MB | 0s |
+| 2026-11-22 | unsigned installer, clean VM, 21 November build | Idle before a visit | 21.2 MB | 0 MB | 0 MB | 0.031s |
 
-The September 2.2 MB figure is a Task Manager reading of one WebView2 row. The October and November figures sum the six processes that belong to Aside. They are the pair that can be compared.
+The September 2.2 MB figure is a Task Manager reading of one WebView2 row. The October and 15 November figures sum the six processes that belong to Aside. They are the pair that can be compared.
 
 The unsigned app, idle, before any Character was loaded, matches the dev app’s hidden-before-first-visit WebView working set (335 MB against 328 MB). Private bytes are lower (121 MB against 157 MB). `aside.exe` is a little smaller (26 MB against 31 MB). Idle CPU is about zero in both.
 
@@ -103,3 +105,24 @@ Same VM, same method, the installer written 2026-11-16 2:35 AM (2,836,857 bytes)
 | CPU over the next second | 0.016s | 0s |
 
 Idle memory dropped because the Appearance WebView is not created at launch. The tray menu did not open from automation, so a visit, hidden-after-visit memory, and time to the first frame are still unmeasured.
+
+## Follow-up, 2026-11-22, idle before a visit
+
+Same VM, same method, the 21 November installer. Sampled idle, before a visit. This note records that sample. It was not measured again.
+
+One `aside.exe` in console session 1. No WebView process belonged to Aside.
+
+| | Working set | Private |
+|---|---:|---:|
+| `aside.exe` | 21.2 MB | 2.1 MB |
+| WebView processes for Aside | 0 | 0 MB |
+
+CPU over the next second: **0.031s**.
+
+The diagnostic log from that run already showed:
+
+- `2026-11-21T22:47:01Z Aside started.`
+- a Missed Appearance line for `random.appearance` at `2026-11-21T22:47:02Z`
+- a Missed Appearance line for `random.appearance` at `2026-11-21T22:51:06Z`
+
+A visit, hidden-after-visit memory, and time to the first frame are still unmeasured.

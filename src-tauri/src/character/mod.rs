@@ -1,4 +1,6 @@
+mod author;
 mod glb;
+mod identity;
 mod install;
 mod state;
 pub mod validate;
@@ -67,6 +69,7 @@ pub struct CharacterRecord {
     pub model: Option<String>,
     pub visit: Option<Vec<validate::VisitVariant>>,
     pub animations: Option<validate::Animations>,
+    pub plays: Option<validate::Plays>,
     pub dialogue: Option<Dialogue>,
     pub presentation: Option<Presentation>,
     pub diagnostics: Vec<Diagnostic>,
@@ -115,6 +118,8 @@ pub struct ResolvedCharacter {
     pub bundled: bool,
     pub visit: Vec<validate::VisitVariant>,
     pub animations: validate::Animations,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plays: Option<validate::Plays>,
     pub dialogue: Dialogue,
     pub presentation: Presentation,
 }
@@ -301,6 +306,234 @@ pub fn get_character_inventory(app: AppHandle) -> CharacterInventory {
 #[tauri::command]
 pub fn import_character(source_path: String, app: AppHandle) -> MutationResult {
     mutate(&app, |ctx| import_from(ctx, Path::new(&source_path)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthorCharacterInput {
+    pub source_glb: String,
+    pub display_name: String,
+    pub visit: String,
+    pub idle: String,
+    pub talk: String,
+    pub entrance: Option<String>,
+    #[serde(default = "default_play_count")]
+    pub talk_plays: u32,
+    #[serde(default = "default_play_count")]
+    pub entrance_plays: u32,
+    #[serde(default)]
+    pub idle_plays: Option<u32>,
+    pub confirm_replace: bool,
+}
+
+fn default_play_count() -> u32 {
+    1
+}
+
+#[tauri::command]
+pub fn list_glb_clips(path: String) -> Result<Vec<String>, String> {
+    let bytes = fs::read(Path::new(&path)).map_err(|error| error.to_string())?;
+    glb::list_clips(&bytes).map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.message)
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
+}
+
+#[tauri::command]
+pub fn author_character(input: AuthorCharacterInput, app: AppHandle) -> MutationResult {
+    mutate(&app, |ctx| author_from(ctx, input))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestAppearanceInput {
+    pub source_glb: String,
+    pub display_name: String,
+    pub visit: String,
+    pub idle: String,
+    pub talk: String,
+    pub entrance: Option<String>,
+    #[serde(default = "default_play_count")]
+    pub talk_plays: u32,
+    #[serde(default = "default_play_count")]
+    pub entrance_plays: u32,
+    #[serde(default)]
+    pub idle_plays: Option<u32>,
+}
+
+#[tauri::command]
+pub fn test_authored_appearance(input: TestAppearanceInput, app: AppHandle) -> Result<(), String> {
+    let preview = appearance_preview(&input)?;
+    app.asset_protocol_scope()
+        .allow_file(&preview.model_path)
+        .map_err(|error| error.to_string())?;
+    crate::queue_preview_appearance(&app, preview)
+}
+
+fn appearance_preview(
+    input: &TestAppearanceInput,
+) -> Result<crate::appearance::AppearancePreview, String> {
+    if input.visit != "walk-on" && input.visit != "in-place" {
+        return Err("Choose walk-on or in-place.".into());
+    }
+    let source = Path::new(&input.source_glb);
+    let bytes = fs::read(source).map_err(|_| "That model could not be read.".to_string())?;
+    let clips = glb::list_clips(&bytes).map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.message)
+            .collect::<Vec<_>>()
+            .join(" ")
+    })?;
+    require_clip(&clips, &input.idle, "idle")?;
+    require_clip(&clips, &input.talk, "talk")?;
+    let walk = if input.visit == "walk-on" {
+        let entrance = input.entrance.as_deref().unwrap_or("").trim();
+        if entrance.is_empty() {
+            return Err("Choose an entrance Clip.".into());
+        }
+        require_clip(&clips, entrance, "entrance")?;
+        Some(entrance.to_string())
+    } else {
+        None
+    };
+    let display_name = input.display_name.trim();
+    require_play_count(input.talk_plays)?;
+    if input.visit == "walk-on" {
+        require_play_count(input.entrance_plays)?;
+    }
+    if let Some(idle) = input.idle_plays {
+        require_play_count(idle)?;
+    }
+    Ok(crate::appearance::AppearancePreview {
+        display_name: if display_name.is_empty() {
+            "Preview".to_string()
+        } else {
+            display_name.to_string()
+        },
+        model_path: source.display().to_string(),
+        visit: vec![input.visit.clone()],
+        idle: input.idle.clone(),
+        talk: input.talk.clone(),
+        walk,
+        talk_plays: input.talk_plays,
+        entrance_plays: input.entrance_plays,
+        idle_plays: input.idle_plays,
+    })
+}
+
+fn require_play_count(count: u32) -> Result<(), String> {
+    if count >= 1 {
+        Ok(())
+    } else {
+        Err("A Play count is a whole number of at least 1. Zero is not a count.".into())
+    }
+}
+
+fn require_clip(clips: &[String], name: &str, role: &str) -> Result<(), String> {
+    if clips.iter().any(|clip| clip == name) {
+        Ok(())
+    } else {
+        Err(format!("The {role} Clip \"{name}\" is not in the model."))
+    }
+}
+
+fn author_from(ctx: &MutationCtx<'_>, input: AuthorCharacterInput) -> MutationResult {
+    let package_id = match identity::package_id_from_display_name(&input.display_name) {
+        Ok(id) => id,
+        Err(diagnostic) => return failed(ctx.app, vec![diagnostic]),
+    };
+    if let Some(diagnostic) = identity::reserved_package_id(&package_id) {
+        return failed(ctx.app, vec![diagnostic]);
+    }
+
+    let source = Path::new(&input.source_glb);
+    let glb = match fs::read(source) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return failed(ctx.app, vec![Diagnostic::io(source, &error)]);
+        }
+    };
+    if glb.len() as u64 > validate::MAX_PACKAGE_BYTES {
+        return failed(
+            ctx.app,
+            vec![Diagnostic::new(
+                validate::CODE_PACKAGE_TOO_LARGE,
+                "That model is too large to add.",
+            )],
+        );
+    }
+
+    let existing = ctx
+        .inventory
+        .characters
+        .iter()
+        .find(|character| character.id == package_id);
+    if let Some(record) = existing {
+        if record.source != CharacterSource::Imported {
+            return failed(
+                ctx.app,
+                vec![Diagnostic::new(
+                    validate::CODE_RESERVED_ID,
+                    format!("\"{package_id}\" is reserved and cannot be added."),
+                )],
+            );
+        }
+        if !input.confirm_replace {
+            return MutationResult {
+                status: MutationStatus::NeedsConfirmation,
+                inventory: current_inventory(ctx.app),
+                diagnostics: vec![Diagnostic::new(
+                    validate::CODE_DUPLICATE_ID,
+                    format!(
+                        "Replace Aside's copy of {}? The file you picked stays where it is, and Dialogue stays as it is.",
+                        record.display_name
+                    ),
+                )],
+            };
+        }
+    }
+
+    let replacing = existing.is_some();
+    let installed_manifest = existing.and_then(read_installed_manifest);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("aside-author-{package_id}-{nanos}"));
+    let entrance = input.entrance.as_deref();
+    let written = author::write_authored_package(
+        &dir,
+        &author::AuthorRequest {
+            display_name: input.display_name.trim(),
+            package_id: &package_id,
+            visit: &input.visit,
+            idle: &input.idle,
+            talk: &input.talk,
+            entrance,
+            talk_plays: input.talk_plays,
+            entrance_plays: input.entrance_plays,
+            idle_plays: input.idle_plays,
+            glb: &glb,
+            installed_manifest: installed_manifest.as_ref(),
+        },
+    );
+    let result = match written {
+        Err(diagnostics) => failed(ctx.app, diagnostics),
+        Ok(()) if replacing => reload_from(ctx, &package_id, &dir, true),
+        Ok(()) => import_from(ctx, &dir),
+    };
+    let _ = remove_dir_nofollow(&dir);
+    result
+}
+
+fn read_installed_manifest(record: &CharacterRecord) -> Option<serde_json::Value> {
+    let path = Path::new(record.installed_path.as_ref()?).join(validate::MANIFEST_FILE);
+    let bytes = fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 #[tauri::command]
@@ -736,6 +969,7 @@ fn scout_record(state: &CharacterState) -> CharacterRecord {
             aside: Some("A short look-in. The break still counts.".into()),
         }),
         presentation: Some(Presentation::default()),
+        plays: None,
         diagnostics: Vec::new(),
     }
 }
@@ -767,6 +1001,7 @@ fn fox_record(state: &CharacterState) -> CharacterRecord {
             aside: None,
         }),
         presentation: Some(Presentation::default()),
+        plays: None,
         diagnostics: Vec::new(),
     }
 }
@@ -800,6 +1035,7 @@ fn spider_record(state: &CharacterState) -> CharacterRecord {
         presentation: Some(Presentation {
             rotate_z_deg: Some(180.0),
         }),
+        plays: None,
         diagnostics: Vec::new(),
     }
 }
@@ -826,6 +1062,7 @@ fn scan_imported(path: &Path, folder_id: &str, state: &CharacterState) -> Charac
             animations: Some(validated.manifest.animations.clone()),
             dialogue: Some(validated.manifest.dialogue.clone()),
             presentation: Some(validated.manifest.presentation.clone()),
+            plays: validated.manifest.plays.clone(),
             diagnostics: Vec::new(),
         },
         Err(diagnostics) => {
@@ -852,6 +1089,7 @@ fn scan_imported(path: &Path, folder_id: &str, state: &CharacterState) -> Charac
                 animations: None,
                 dialogue: None,
                 presentation: None,
+                plays: None,
                 diagnostics,
             }
         }
@@ -889,6 +1127,7 @@ fn resolved_from(record: &CharacterRecord) -> Result<ResolvedCharacter, String> 
             .animations
             .clone()
             .ok_or_else(|| "Character animations are missing.".to_string())?,
+        plays: record.plays.clone(),
         dialogue: record.dialogue.clone().unwrap_or_default(),
         presentation: record.presentation.clone().unwrap_or_default(),
     })
@@ -988,5 +1227,53 @@ mod tests {
             .unwrap();
         assert_eq!(fox.source, CharacterSource::Development);
         assert!(fox.enabled);
+    }
+
+    #[test]
+    fn a_test_appearance_uses_the_form_clips_and_does_not_need_a_package_id() {
+        let bytes = glb::encode_glb(
+            r#"{"asset":{"version":"2.0"},"animations":[{"name":"Rest","channels":[],"samplers":[]},{"name":"Chat","channels":[],"samplers":[]},{"name":"Swing","channels":[],"samplers":[]}]}"#,
+            &[],
+        );
+        let path = std::env::temp_dir().join(format!(
+            "aside-preview-{}.glb",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::write(&path, bytes).unwrap();
+        let preview = appearance_preview(&TestAppearanceInput {
+            source_glb: path.display().to_string(),
+            display_name: "  ".into(),
+            visit: "walk-on".into(),
+            idle: "Rest".into(),
+            talk: "Chat".into(),
+            entrance: Some("Swing".into()),
+            talk_plays: 2,
+            entrance_plays: 1,
+            idle_plays: Some(1),
+        })
+        .unwrap();
+        assert_eq!(preview.display_name, "Preview");
+        assert_eq!(preview.visit, vec!["walk-on".to_string()]);
+        assert_eq!(preview.walk.as_deref(), Some("Swing"));
+        assert_eq!(preview.talk_plays, 2);
+        assert_eq!(preview.idle_plays, Some(1));
+        let missing = appearance_preview(&TestAppearanceInput {
+            source_glb: path.display().to_string(),
+            display_name: "Pebble".into(),
+            visit: "in-place".into(),
+            idle: "Rest".into(),
+            talk: "Missing".into(),
+            entrance: None,
+            talk_plays: 1,
+            entrance_plays: 1,
+            idle_plays: None,
+        })
+        .unwrap_err();
+        assert!(missing.contains("talk"));
+        assert!(missing.contains("Missing"));
+        let _ = fs::remove_file(path);
     }
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type {
   CharacterInventory,
@@ -17,6 +17,7 @@ import {
   setCharacterEnabled,
 } from "./ipc";
 import { messageOf } from "./errors";
+import { AuthorCharacter } from "./AuthorCharacter";
 
 export function CharactersSection({
   inventory,
@@ -31,6 +32,16 @@ export function CharactersSection({
 }) {
   const [busy, setBusy] = useState(false);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [editor, setEditor] = useState<
+    { mode: "add" } | { mode: "edit"; character: CharacterRecord } | null
+  >(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (editor?.mode === "edit") {
+      editorRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [editor]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -118,10 +129,56 @@ export function CharactersSection({
             Import a Character folder. Aside copies it in and uses the Selected Character for every visit.
           </p>
         </div>
-        <Button size="sm" disabled={busy} onClick={() => void onImport()}>
-          Import
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => setEditor({ mode: "add" })}
+          >
+            Add from a model
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => void onImport()}>
+            Import
+          </Button>
+        </div>
       </div>
+
+      {editor ? (
+        <div ref={editorRef}>
+          <AuthorCharacter
+            key={editor.mode === "edit" ? editor.character.id : "add"}
+            character={editor.mode === "edit" ? editor.character : undefined}
+            busy={busy}
+            onBusy={setBusy}
+            onCancel={() => setEditor(null)}
+            onError={onError}
+            onResult={(result, successNotice) => {
+              onInventory(result.inventory);
+              setDiagnostics(result.diagnostics);
+              if (result.status === "failed") {
+                onError(
+                  result.diagnostics[0]?.message ??
+                    (editor.mode === "edit"
+                      ? "The Character could not be saved."
+                      : "The Character could not be added."),
+                );
+                return;
+              }
+              if (result.status === "needsConfirmation") {
+                setDiagnostics(result.diagnostics);
+                return;
+              }
+              if (result.status === "waiting") {
+                onNotice("Waiting for this Appearance to finish.");
+                return;
+              }
+              setEditor(null);
+              onNotice(successNotice);
+            }}
+          />
+        </div>
+      ) : null}
 
       <button
         type="button"
@@ -156,6 +213,7 @@ export function CharactersSection({
                 );
               })
             }
+            onEdit={() => setEditor({ mode: "edit", character })}
             onReload={() => void onReload(character)}
             onRemove={() => void onRemove(character)}
             onReveal={() =>
@@ -178,6 +236,7 @@ function CharacterRow({
   busy,
   onSelect,
   onEnable,
+  onEdit,
   onReload,
   onRemove,
   onReveal,
@@ -187,6 +246,7 @@ function CharacterRow({
   busy: boolean;
   onSelect: () => void;
   onEnable: (enabled: boolean) => void;
+  onEdit: () => void;
   onReload: () => void;
   onRemove: () => void;
   onReveal: () => void;
@@ -239,6 +299,9 @@ function CharacterRow({
 
       {imported ? (
         <div className="flex flex-wrap gap-1.5">
+          <Button size="xs" variant="outline" disabled={busy} onClick={onEdit}>
+            Edit
+          </Button>
           <Button
             size="xs"
             variant="outline"

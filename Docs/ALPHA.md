@@ -8,7 +8,7 @@ Windows may show SmartScreen: "Windows protected your PC." The installer and `as
 
 macOS may say the app is from an unidentified developer, or that it is damaged. The `.app` is unsigned and not notarized. Control-click the app, choose **Open**, then **Open** again. If macOS still blocks it, open **System Settings → Privacy & Security** and choose **Open Anyway**.
 
-Aside then sits in the menu bar or system tray. The window stays hidden until a visit.
+Aside then sits in the menu bar or system tray. On Windows 11, the tray icon can sit behind **Show hidden icons**. The window stays hidden until a visit.
 
 ## Privacy
 
@@ -24,7 +24,7 @@ Fox and Spider-Man are development fixtures. This unsigned app does not offer th
 
 ## Diagnostic log
 
-Open **Settings** from the tray and choose **Export diagnostic log**. Aside writes `diagnostic-log.txt` in its data folder and shows that file in the file manager. The log is local. It records startup, a failed Character change, a failed visit, and the export itself.
+Open **Settings** from the tray and choose **Export diagnostic log**. Aside writes `diagnostic-log.txt` in its data folder and shows that file in the file manager. The log is local. It records startup, the first frame of a visit, a failed Character change, a failed visit, and the export itself.
 
 **Alpha notes** in Settings opens this page.
 
@@ -32,7 +32,7 @@ Open **Settings** from the tray and choose **Export diagnostic log**. Aside writ
 
 1. Launch Aside. From the tray, choose **Make an appearance**. Scout visits with no setup. **Send them on their way**. The visit leaves, and Aside stays quiet.
 2. In Settings, import a folder that is not a Character. Aside explains the problem. The tray is still there.
-3. Import a valid Character folder. That Character becomes selected.
+3. Import a valid Character folder. `src-tauri/tests/fixtures/pebble` in the Aside repo is one. That Character becomes selected.
 4. Set Work to 1 minute, save, and start work. When the minute finishes, a visit plays for that finished interval.
 5. Leave random appearances on. Outside of Work, a random visit can arrive. Send them on their way during a visit. Afterward, Aside stays quiet.
 6. Export the diagnostic log and confirm the file includes a line that says Aside started.

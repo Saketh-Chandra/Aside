@@ -15,6 +15,7 @@ describe("appearance event payloads", () => {
       characterId: "fox",
       trigger: "tray.test",
       stage: "right",
+      longWork: false,
     });
   });
 
@@ -58,5 +59,24 @@ describe("appearance event payloads", () => {
         reason: "tray-send-away",
       }).reason,
     ).toBe("tray-send-away");
+  });
+
+  test("accepts a preview of the Settings form", () => {
+    const start = appearanceStartSchema.parse({
+      appearanceId: "appearance-2",
+      characterId: "preview",
+      trigger: "tray.test",
+      stage: "right",
+      preview: {
+        displayName: "Pebble",
+        modelPath: "C:\\models\\pebble.glb",
+        visit: ["walk-on"],
+        idle: "Rest",
+        talk: "Chat",
+        walk: "Swing",
+      },
+    });
+    expect(start.preview?.walk).toBe("Swing");
+    expect(start.characterId).toBe("preview");
   });
 });

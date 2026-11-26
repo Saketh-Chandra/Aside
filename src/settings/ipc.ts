@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { z } from "zod";
+import { SCENE_DIALOGUE_KEYS } from "../character/manifest";
 import {
   characterInventorySchema,
   mutationResultSchema,
@@ -46,6 +48,71 @@ export async function pickCharacterFolder(title: string): Promise<string | null>
     title,
   });
   return typeof selected === "string" ? selected : null;
+}
+
+export async function pickGlb(): Promise<string | null> {
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title: "Choose a GLB model",
+    filters: [{ name: "GLB", extensions: ["glb"] }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function listGlbClips(path: string): Promise<string[]> {
+  return z.array(z.string()).parse(await invoke("list_glb_clips", { path }));
+}
+
+export async function authorCharacter(input: {
+  sourceGlb: string;
+  displayName: string;
+  visit: "walk-on" | "in-place";
+  idle: string;
+  talk: string;
+  entrance?: string;
+  talkPlays: number;
+  entrancePlays: number;
+  idlePlays?: number | null;
+  confirmReplace: boolean;
+}): Promise<MutationResult> {
+  return mutationResultSchema.parse(await invoke("author_character", { input }));
+}
+
+export async function testAuthoredAppearance(input: {
+  sourceGlb: string;
+  displayName: string;
+  visit: "walk-on" | "in-place";
+  idle: string;
+  talk: string;
+  entrance?: string;
+  talkPlays: number;
+  entrancePlays: number;
+  idlePlays?: number | null;
+}): Promise<void> {
+  await invoke("test_authored_appearance", { input });
+}
+
+const catalogLineSchema = z.object({
+  key: z.enum(SCENE_DIALOGUE_KEYS),
+  text: z.string().min(1),
+  longWork: z.boolean().optional().default(false),
+});
+
+export async function loadLineCatalogAdditions() {
+  return z.array(catalogLineSchema).parse(await invoke("get_line_catalog_additions"));
+}
+
+export async function addLineCatalogSentence(input: {
+  key: (typeof SCENE_DIALOGUE_KEYS)[number];
+  text: string;
+  longWork: boolean;
+}) {
+  return catalogLineSchema.parse(await invoke("add_line_catalog_sentence", input));
+}
+
+export async function getLineCatalogAdditions() {
+  return loadLineCatalogAdditions();
 }
 
 export async function importCharacter(sourcePath: string): Promise<MutationResult> {

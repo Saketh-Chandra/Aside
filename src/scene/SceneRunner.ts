@@ -14,13 +14,19 @@ export async function runScene(
         await character.appear(action.direction, signal);
         break;
       case "enter":
-        await character.enter(action.direction, action.durationMs, signal);
+        await character.enter(action.direction, action.plays, signal);
+        break;
+      case "land":
+        await character.land(signal);
+        break;
+      case "rest":
+        await character.rest(action.plays, signal);
         break;
       case "speak":
-        await character.speak(action.text, action.durationMs, signal);
+        await character.speak(action.text, action.plays, signal);
         break;
       case "exit":
-        await character.exit(action.direction, action.durationMs, signal);
+        await character.exit(action.direction, action.plays, signal);
         break;
     }
   }

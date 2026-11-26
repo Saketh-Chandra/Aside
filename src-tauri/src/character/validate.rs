@@ -16,6 +16,8 @@ pub const MAX_PACKAGE_BYTES: u64 = 128 * 1024 * 1024;
 pub const MAX_DOCUMENT_BYTES: u64 = 256 * 1024;
 pub const MAX_PACKAGE_ID_LEN: usize = 64;
 pub const PACKAGE_FORMAT: u32 = 1;
+pub const PACKAGE_FORMAT_LISTS: u32 = 2;
+pub const PACKAGE_FORMAT_PLAYS: u32 = 3;
 
 pub const CODE_INVALID_LAYOUT: &str = "invalid_package_layout";
 pub const CODE_UNSUPPORTED_FILE: &str = "unsupported_file_type";
@@ -65,9 +67,11 @@ const MANIFEST_KEYS: &[&str] = &[
     "model",
     "visit",
     "animations",
+    "plays",
     "dialogue",
     "presentation",
 ];
+const PLAY_KEYS: &[&str] = &["talk", "walk", "idle"];
 const ANIMATION_KEYS_WALK_ON: &[&str] = &["idle", "walk", "talk"];
 const ANIMATION_KEYS_IN_PLACE: &[&str] = &["idle", "talk"];
 const DIALOGUE_KEYS: &[&str] = &["testAppearance", "workComplete", "breakComplete", "aside"];
@@ -154,6 +158,16 @@ pub struct Animations {
     pub talk: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plays {
+    pub talk: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub walk: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dialogue {
@@ -188,6 +202,8 @@ pub struct Manifest {
     pub model: String,
     pub visit: Vec<VisitVariant>,
     pub animations: Animations,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plays: Option<Plays>,
     #[serde(default, skip_serializing_if = "dialogue_is_empty")]
     pub dialogue: Dialogue,
     #[serde(default, skip_serializing_if = "presentation_is_empty")]
@@ -655,6 +671,7 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     reject_unknown_keys(object, MANIFEST_KEYS, None, &mut diagnostics);
 
+    let mut format_number = PACKAGE_FORMAT;
     let format_ok = match object.get("format") {
         None => {
             diagnostics.push(
@@ -663,18 +680,20 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
             );
             false
         }
-        Some(Value::Number(number)) if number.as_u64() == Some(u64::from(PACKAGE_FORMAT)) => true,
+        Some(Value::Number(number)) if matches!(number.as_u64(), Some(1 | 2 | 3)) => {
+            format_number = number.as_u64().unwrap_or(1) as u32;
+            true
+        }
         Some(Value::Number(number)) => {
             diagnostics.push(
                 Diagnostic::new(
                     CODE_UNSUPPORTED_FORMAT,
                     format!(
-                        "Manifest format {} is not supported. Aside reads format {PACKAGE_FORMAT}.",
-                        number
+                        "Manifest format {number} is not supported. Aside reads format 1, format 2, and format 3."
                     ),
                 )
                 .with_field("format")
-                .with_remedy("Use a format 1 Character Package, or wait for an Aside release that supports this generation."),
+                .with_remedy("Use format 1, format 2 when a Dialogue key holds a list, or format 3 when the Package records Play counts."),
             );
             false
         }
@@ -682,7 +701,7 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
             diagnostics.push(
                 Diagnostic::new(
                     CODE_MANIFEST_INVALID_JSON,
-                    "Manifest format must be the integer 1.",
+                    "Manifest format must be the integer 1, 2, or 3.",
                 )
                 .with_field("format"),
             );
@@ -743,7 +762,13 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
         visit.as_ref().map(|variants| lists_walk_on(variants)),
         &mut diagnostics,
     );
-    let dialogue = parse_dialogue(object.get("dialogue"), &mut diagnostics);
+    let plays = parse_plays(
+        object.get("plays"),
+        if format_ok { format_number } else { 0 },
+        visit.as_ref().map(|variants| lists_walk_on(variants)),
+        &mut diagnostics,
+    );
+    let dialogue = parse_dialogue(object.get("dialogue"), format_number, &mut diagnostics);
     let presentation = parse_presentation(object.get("presentation"), &mut diagnostics);
 
     if !diagnostics.is_empty() {
@@ -751,7 +776,7 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
     }
 
     Ok(Manifest {
-        format: PACKAGE_FORMAT,
+        format: format_number,
         id: id.expect("id"),
         display_name: display_name.expect("displayName"),
         version: version.expect("version"),
@@ -760,6 +785,7 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
         model: model.expect("model"),
         visit: visit.expect("visit"),
         animations: animations.expect("animations"),
+        plays,
         dialogue,
         presentation,
     })
@@ -880,7 +906,127 @@ fn parse_animations(
     })
 }
 
-fn parse_dialogue(value: Option<&Value>, diagnostics: &mut Vec<Diagnostic>) -> Dialogue {
+fn parse_plays(
+    value: Option<&Value>,
+    format: u32,
+    walk_on: Option<bool>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<Plays> {
+    if format != PACKAGE_FORMAT_PLAYS {
+        if value.is_some() {
+            diagnostics.push(
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    "Play counts are format 3. Format 1 and format 2 mean one entrance Play, one talk Play, and no idle hold.",
+                )
+                .with_field("plays"),
+            );
+        }
+        return None;
+    }
+
+    let Some(value) = value else {
+        diagnostics.push(
+            Diagnostic::new(
+                CODE_MANIFEST_INVALID_JSON,
+                "Format 3 records Play counts.",
+            )
+            .with_field("plays"),
+        );
+        return None;
+    };
+    let Some(object) = value.as_object() else {
+        diagnostics.push(
+            Diagnostic::new(
+                CODE_MANIFEST_INVALID_JSON,
+                "plays must be an object.",
+            )
+            .with_field("plays"),
+        );
+        return None;
+    };
+    reject_unknown_keys(object, PLAY_KEYS, Some("plays"), diagnostics);
+
+    let talk = match object.get("talk") {
+        Some(value) => play_count(value, "plays.talk", diagnostics),
+        None => {
+            diagnostics.push(
+                Diagnostic::new(CODE_MANIFEST_INVALID_JSON, "plays.talk is required.")
+                    .with_field("plays.talk"),
+            );
+            None
+        }
+    };
+    let walk = match walk_on {
+        Some(true) => match object.get("walk") {
+            Some(value) => play_count(value, "plays.walk", diagnostics),
+            None => {
+                diagnostics.push(
+                    Diagnostic::new(
+                        CODE_MANIFEST_INVALID_JSON,
+                        "walk is required when visit lists walk-on.",
+                    )
+                    .with_field("plays.walk"),
+                );
+                None
+            }
+        },
+        Some(false) => {
+            if object.contains_key("walk") {
+                diagnostics.push(
+                    Diagnostic::new(
+                        CODE_MANIFEST_INVALID_JSON,
+                        "walk is only allowed when visit lists walk-on.",
+                    )
+                    .with_field("plays.walk"),
+                );
+            }
+            None
+        }
+        None => None,
+    };
+    let idle = object
+        .get("idle")
+        .and_then(|value| play_count(value, "plays.idle", diagnostics));
+
+    Some(Plays {
+        talk: talk.unwrap_or(1),
+        walk,
+        idle,
+    })
+}
+
+fn play_count(value: &Value, field: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<u32> {
+    match value.as_u64() {
+        Some(0) => {
+            diagnostics.push(
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    "Zero is not a count. A Play count is a whole number of at least 1.",
+                )
+                .with_field(field),
+            );
+            None
+        }
+        Some(number) if number <= u32::MAX as u64 => Some(number as u32),
+        _ => {
+            diagnostics.push(
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    "A Play count is a whole number of at least 1.",
+                )
+                .with_field(field),
+            );
+            None
+        }
+    }
+}
+
+fn parse_dialogue(
+    value: Option<&Value>,
+    format: u32,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Dialogue {
     let Some(value) = value else {
         return Dialogue::default();
     };
@@ -893,11 +1039,148 @@ fn parse_dialogue(value: Option<&Value>, diagnostics: &mut Vec<Diagnostic>) -> D
     };
     reject_unknown_keys(object, DIALOGUE_KEYS, Some("dialogue"), diagnostics);
     Dialogue {
-        test_appearance: optional_nested(object, "dialogue", "testAppearance", diagnostics),
-        work_complete: optional_nested(object, "dialogue", "workComplete", diagnostics),
-        break_complete: optional_nested(object, "dialogue", "breakComplete", diagnostics),
-        aside: optional_nested(object, "dialogue", "aside", diagnostics),
+        test_appearance: parse_dialogue_key(object, "testAppearance", format, false, diagnostics),
+        work_complete: parse_dialogue_key(object, "workComplete", format, true, diagnostics),
+        break_complete: parse_dialogue_key(object, "breakComplete", format, false, diagnostics),
+        aside: parse_dialogue_key(object, "aside", format, false, diagnostics),
     }
+}
+
+fn parse_dialogue_key(
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+    format: u32,
+    allow_long_work: bool,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<String> {
+    let Some(value) = object.get(key) else {
+        return None;
+    };
+    let field = format!("dialogue.{key}");
+    if format == PACKAGE_FORMAT_LISTS || format == PACKAGE_FORMAT_PLAYS {
+        return parse_dialogue_list(value, &field, allow_long_work, diagnostics);
+    }
+    match value {
+        Value::String(text) if !text.trim().is_empty() => Some(text.clone()),
+        Value::String(_) => {
+            diagnostics.push(
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{field} must not be empty."),
+                )
+                .with_field(field),
+            );
+            None
+        }
+        _ => {
+            diagnostics.push(
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{field} must be one sentence. A list of sentences is format 2."),
+                )
+                .with_field(field),
+            );
+            None
+        }
+    }
+}
+
+fn parse_dialogue_list(
+    value: &Value,
+    field: &str,
+    allow_long_work: bool,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<String> {
+    match value {
+        Value::Array(items) => first_sentence(items, field, diagnostics),
+        Value::Object(object) => {
+            const ALLOWED: &[&str] = &["lines", "longWork"];
+            reject_unknown_keys(object, ALLOWED, Some(field), diagnostics);
+            if object.contains_key("longWork") && !allow_long_work {
+                diagnostics.push(
+                    Diagnostic::new(
+                        CODE_MANIFEST_INVALID_JSON,
+                        "Long Work is a Tag on workComplete only.",
+                    )
+                    .with_field(format!("{field}.longWork")),
+                );
+            }
+            if let Some(long_work) = object.get("longWork") {
+                match long_work {
+                    Value::Array(items) => {
+                        let _ = first_sentence(items, &format!("{field}.longWork"), diagnostics);
+                    }
+                    _ => diagnostics.push(
+                        Diagnostic::new(
+                            CODE_MANIFEST_INVALID_JSON,
+                            format!("{field}.longWork must be a list of sentences."),
+                        )
+                        .with_field(format!("{field}.longWork")),
+                    ),
+                }
+            }
+            match object.get("lines") {
+                Some(Value::Array(items)) => {
+                    first_sentence(items, &format!("{field}.lines"), diagnostics)
+                }
+                _ => {
+                    diagnostics.push(
+                        Diagnostic::new(
+                            CODE_MANIFEST_INVALID_JSON,
+                            format!("{field}.lines must be a list of sentences."),
+                        )
+                        .with_field(format!("{field}.lines")),
+                    );
+                    None
+                }
+            }
+        }
+        _ => {
+            diagnostics.push(
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{field} must be a list of sentences."),
+                )
+                .with_field(field),
+            );
+            None
+        }
+    }
+}
+
+fn first_sentence(
+    items: &[Value],
+    field: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<String> {
+    if items.is_empty() {
+        diagnostics.push(
+            Diagnostic::new(
+                CODE_MANIFEST_INVALID_JSON,
+                format!("{field} needs at least one sentence."),
+            )
+            .with_field(field),
+        );
+        return None;
+    }
+    let mut first = None;
+    for (index, item) in items.iter().enumerate() {
+        match item {
+            Value::String(text) if !text.trim().is_empty() => {
+                if first.is_none() {
+                    first = Some(text.clone());
+                }
+            }
+            _ => diagnostics.push(
+                Diagnostic::new(
+                    CODE_MANIFEST_INVALID_JSON,
+                    format!("{field}[{index}] must be a sentence."),
+                )
+                .with_field(format!("{field}[{index}]")),
+            ),
+        }
+    }
+    first
 }
 
 fn parse_presentation(value: Option<&Value>, diagnostics: &mut Vec<Diagnostic>) -> Presentation {
@@ -1069,39 +1352,6 @@ fn required_nested_string(
             diagnostics.push(
                 Diagnostic::new(CODE_MANIFEST_INVALID_JSON, format!("{field} is required."))
                     .with_field(field),
-            );
-            None
-        }
-    }
-}
-
-fn optional_nested(
-    object: &serde_json::Map<String, Value>,
-    parent: &str,
-    key: &str,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Option<String> {
-    let field = format!("{parent}.{key}");
-    match object.get(key) {
-        None => None,
-        Some(Value::String(value)) if !value.is_empty() => Some(value.clone()),
-        Some(Value::String(_)) => {
-            diagnostics.push(
-                Diagnostic::new(
-                    CODE_MANIFEST_INVALID_JSON,
-                    format!("{field} must not be empty."),
-                )
-                .with_field(field),
-            );
-            None
-        }
-        Some(_) => {
-            diagnostics.push(
-                Diagnostic::new(
-                    CODE_MANIFEST_INVALID_JSON,
-                    format!("{field} must be a string."),
-                )
-                .with_field(field),
             );
             None
         }
@@ -1542,5 +1792,161 @@ mod tests {
         assert!(!is_package_id("Sleepy"));
         assert!(!is_package_id("sleepy_robot"));
         assert!(!is_package_id(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn import_fixture_pebble_is_a_valid_package() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pebble");
+        let mut context = ValidationContext::default();
+        context.reserved_ids = crate::character::reserved_ids();
+        let validated = validate_package(&path, &context).expect("pebble imports");
+        assert_eq!(validated.manifest.id, "pebble");
+        assert_eq!(validated.manifest.display_name, "Pebble");
+        assert!(validated.warnings.is_empty());
+    }
+
+    #[test]
+    fn format_2_dialogue_is_a_list_and_long_work_stays_on_work_complete() {
+        let glb = idle_glb();
+        let dir = unique_dir().join("list-bot");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("character.glb"), &glb).unwrap();
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            r#"{
+                "format": 2,
+                "id": "list-bot",
+                "displayName": "List Bot",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "dialogue": {
+                    "workComplete": { "lines": ["Done.", "Really done."], "longWork": ["That was long."] },
+                    "aside": ["A look.", "Another look."]
+                }
+            }"#,
+        )
+        .unwrap();
+        let validated = validate_package(&dir, &empty_context()).expect("format 2");
+        assert_eq!(validated.manifest.format, 2);
+        assert_eq!(
+            validated.manifest.dialogue.work_complete.as_deref(),
+            Some("Done.")
+        );
+
+        let rejected = unique_dir().join("string-bot");
+        fs::create_dir_all(&rejected).unwrap();
+        fs::write(rejected.join("character.glb"), &glb).unwrap();
+        fs::write(
+            rejected.join(MANIFEST_FILE),
+            r#"{
+                "format": 2,
+                "id": "string-bot",
+                "displayName": "String Bot",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "dialogue": { "aside": "One sentence is format 1." }
+            }"#,
+        )
+        .unwrap();
+        assert!(validate_package(&rejected, &empty_context()).is_err());
+
+        let paced = unique_dir().join("paced-bot");
+        fs::create_dir_all(&paced).unwrap();
+        fs::write(paced.join("character.glb"), &glb).unwrap();
+        fs::write(
+            paced.join(MANIFEST_FILE),
+            r#"{
+                "format": 3,
+                "id": "paced-bot",
+                "displayName": "Paced Bot",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["walk-on"],
+                "animations": { "idle": "Idle", "walk": "Idle", "talk": "Idle" },
+                "plays": { "talk": 2, "walk": 1, "idle": 1 },
+                "dialogue": { "aside": ["Still here.", "Still the stone."] }
+            }"#,
+        )
+        .unwrap();
+        let validated = validate_package(&paced, &empty_context()).expect("format 3");
+        assert_eq!(validated.manifest.format, 3);
+        assert_eq!(validated.manifest.plays.as_ref().map(|plays| plays.talk), Some(2));
+        assert_eq!(
+            validated.manifest.plays.as_ref().and_then(|plays| plays.idle),
+            Some(1)
+        );
+        assert_eq!(
+            validated.manifest.dialogue.aside.as_deref(),
+            Some("Still here.")
+        );
+
+        let counted = unique_dir().join("counted-format-1");
+        fs::create_dir_all(&counted).unwrap();
+        fs::write(counted.join("character.glb"), &glb).unwrap();
+        fs::write(
+            counted.join(MANIFEST_FILE),
+            r#"{
+                "format": 1,
+                "id": "counted-format-1",
+                "displayName": "Counted",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "plays": { "talk": 2 }
+            }"#,
+        )
+        .unwrap();
+        let error = validate_package(&counted, &empty_context()).unwrap_err();
+        assert!(error.iter().any(|diagnostic| diagnostic.field.as_deref() == Some("plays")));
+
+        let zero = unique_dir().join("zero-plays");
+        fs::create_dir_all(&zero).unwrap();
+        fs::write(zero.join("character.glb"), &glb).unwrap();
+        fs::write(
+            zero.join(MANIFEST_FILE),
+            r#"{
+                "format": 3,
+                "id": "zero-plays",
+                "displayName": "Zero",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "plays": { "talk": 1, "idle": 0 }
+            }"#,
+        )
+        .unwrap();
+        let error = validate_package(&zero, &empty_context()).unwrap_err();
+        assert!(error.iter().any(|diagnostic| {
+            diagnostic.field.as_deref() == Some("plays.idle")
+                && diagnostic.message.contains("Zero")
+        }));
+
+        let tagged = unique_dir().join("tagged-aside");
+        fs::create_dir_all(&tagged).unwrap();
+        fs::write(tagged.join("character.glb"), &glb).unwrap();
+        fs::write(
+            tagged.join(MANIFEST_FILE),
+            r#"{
+                "format": 2,
+                "id": "tagged-aside",
+                "displayName": "Tagged Aside",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "dialogue": { "aside": { "lines": ["Hi."], "longWork": ["No."] } }
+            }"#,
+        )
+        .unwrap();
+        let error = validate_package(&tagged, &empty_context()).unwrap_err();
+        assert!(error
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("workComplete")));
     }
 }

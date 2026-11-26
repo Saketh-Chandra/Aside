@@ -1,4 +1,5 @@
 mod appearance;
+mod catalog;
 mod character;
 pub mod control;
 mod diag;
@@ -17,9 +18,9 @@ use std::{
 };
 
 use appearance::{
-    frame_deadline_passed, missed_appearance_message, AppearanceSession, BudgetCheck, LeadAction,
-    Stage, TerminalEffect, TerminalOutcome, CANCEL_WATCHDOG_MS, DEV_CHARACTER_ID,
-    FIRST_FRAME_BUDGET, SURFACE_LEAD, TEST_CHARACTER_ID,
+    first_frame_message, frame_deadline_passed, missed_appearance_message, AppearanceSession,
+    BudgetCheck, LeadAction, Stage, TerminalEffect, TerminalOutcome, CANCEL_WATCHDOG_MS,
+    DEV_CHARACTER_ID, FIRST_FRAME_BUDGET, SURFACE_LEAD, TEST_CHARACTER_ID,
 };
 use chrono::{DateTime, FixedOffset, Utc};
 use persist::{
@@ -181,7 +182,7 @@ enum VisitAttempt {
 
 pub(crate) fn start_appearance(app: &AppHandle, trigger: &str) -> bool {
     matches!(
-        start_appearance_at(app, trigger, false, Instant::now()),
+        start_appearance_at(app, trigger, false, Instant::now(), None),
         VisitAttempt::Started
     )
 }
@@ -191,6 +192,7 @@ fn start_appearance_at(
     trigger: &str,
     count_random: bool,
     due: Instant,
+    preview: Option<appearance::AppearancePreview>,
 ) -> VisitAttempt {
     if frame_deadline_passed(due, Instant::now()) {
         record_miss(app, trigger);
@@ -199,14 +201,44 @@ fn start_appearance_at(
 
     let stage = stage_for_trigger(trigger);
     let runtime = app.state::<Runtime>();
-    let character_id = lock(&runtime.character_id).clone();
-    let begun =
-        lock(&runtime.appearance).begin_visit(trigger, stage, &character_id, due, count_random);
+    let character_id = if preview.is_some() {
+        "preview".to_string()
+    } else {
+        lock(&runtime.character_id).clone()
+    };
+    let long_work = preview.is_none()
+        && trigger == pomodoro::TRIGGER_WORK_COMPLETED
+        && lock(&runtime.pomodoro).state().duration_minutes >= pomodoro::LONG_WORK_MINUTES;
+    let begun = {
+        let mut appearance = lock(&runtime.appearance);
+        if let Some(preview) = preview {
+            appearance.begin_preview_visit(
+                trigger,
+                stage,
+                &character_id,
+                due,
+                count_random,
+                long_work,
+                preview,
+            )
+        } else {
+            appearance.begin_visit(trigger, stage, &character_id, due, count_random, long_work)
+        }
+    };
     drop(runtime);
     let Some(begun) = begun else {
         return VisitAttempt::Rejected;
     };
 
+    show_started_visit(app, begun, due)
+}
+
+fn show_started_visit(
+    app: &AppHandle,
+    begun: appearance::BegunVisit,
+    due: Instant,
+) -> VisitAttempt {
+    let trigger = begun.start.trigger.clone();
     if ensure_overlay(app).is_none() {
         eprintln!("the appearance surface was not created for {trigger}");
         let check = {
@@ -228,6 +260,54 @@ fn start_appearance_at(
         due + FIRST_FRAME_BUDGET,
     );
     VisitAttempt::Started
+}
+
+/// Settings asks for this while its webview callback is still on the stack.
+/// Creating the Appearance surface there deadlocks WebView2, so the surface
+/// is created after the command has returned.
+pub(crate) fn queue_preview_appearance(
+    app: &AppHandle,
+    preview: appearance::AppearancePreview,
+) -> Result<(), String> {
+    let due = Instant::now();
+    let trigger = pomodoro::TRIGGER_TRAY_TEST;
+    let stage = stage_for_trigger(trigger);
+    let runtime = app.state::<Runtime>();
+    let begun = lock(&runtime.appearance)
+        .begin_preview_visit(trigger, stage, "preview", due, false, false, preview);
+    drop(runtime);
+    let Some(begun) = begun else {
+        return Err(
+            "A Character is already on the Stage. Send them on their way, then test again.".into(),
+        );
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let attempt = show_started_visit(&app, begun, due);
+        if let Some(message) = preview_failure(attempt) {
+            report_preview_failure(&app, &message);
+        }
+    });
+    Ok(())
+}
+
+fn preview_failure(attempt: VisitAttempt) -> Option<String> {
+    match attempt {
+        VisitAttempt::Started | VisitAttempt::Rejected => None,
+        VisitAttempt::Missed => Some(
+            "The Appearance surface was not created. The choices on this form were not saved."
+                .into(),
+        ),
+    }
+}
+
+pub(crate) fn report_preview_failure(app: &AppHandle, message: &str) {
+    let runtime = app.state::<Runtime>();
+    diag::append(&runtime.data_dir, message);
+    drop(runtime);
+    if let Err(error) = app.emit("settings://error", message) {
+        eprintln!("failed to report the test Appearance: {error}");
+    }
 }
 
 fn emit_appearance_start(app: &AppHandle, start: &appearance::AppearanceStart) {
@@ -272,6 +352,14 @@ fn expire_frame_budget(app: &AppHandle, appearance_id: &str) {
 }
 
 fn apply_budget(app: &AppHandle, check: BudgetCheck) {
+    if let BudgetCheck::Presented {
+        trigger, elapsed, ..
+    } = &check
+    {
+        let runtime = app.state::<Runtime>();
+        diag::append(&runtime.data_dir, &first_frame_message(trigger, *elapsed));
+        drop(runtime);
+    }
     if check.counts_random_presentation() {
         let runtime = app.state::<Runtime>();
         lock(&runtime.random).record_presentation(true, Utc::now(), local_offset());
@@ -457,7 +545,7 @@ fn try_dispatch(app: &AppHandle) {
     drop(runtime);
     if let Some(kind) = kind {
         let due = due_instant(due_ms.map(age_of_utc_ms).unwrap_or(Duration::ZERO));
-        let _ = start_appearance_at(app, kind.trigger(), false, due);
+        let _ = start_appearance_at(app, kind.trigger(), false, due, None);
     }
 }
 
@@ -515,7 +603,7 @@ fn tick_random(app: &AppHandle) {
             due_if_frame_budget_remains(&mut schedule, &settings, now, offset, due, Instant::now())
         };
         if let Some(due) = visit_due {
-            let attempt = start_appearance_at(app, TRIGGER_RANDOM, true, due);
+            let attempt = start_appearance_at(app, TRIGGER_RANDOM, true, due, None);
             if !matches!(attempt, VisitAttempt::Rejected) {
                 let runtime = app.state::<Runtime>();
                 let settings = lock(&runtime.settings).clone();
@@ -574,8 +662,7 @@ fn reconcile_lead(app: &AppHandle) {
         work_running,
         snoozed,
     );
-    let action =
-        lock(&runtime.appearance).consider_lead(running, snoozed, remaining, random_hold);
+    let action = lock(&runtime.appearance).consider_lead(running, snoozed, remaining, random_hold);
     drop(runtime);
     match action {
         LeadAction::Prepare => prepare_overlay(app),
@@ -837,6 +924,11 @@ pub fn run() {
             character::reveal_character,
             character::open_package_format_docs,
             character::resolve_character,
+            character::list_glb_clips,
+            character::author_character,
+            character::test_authored_appearance,
+            catalog::get_line_catalog_additions,
+            catalog::add_line_catalog_sentence,
             diag::export_diagnostic_log,
             diag::open_alpha_notes
         ])

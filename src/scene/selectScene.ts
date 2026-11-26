@@ -1,59 +1,87 @@
 import type { Stage } from "../appearance/events";
 import {
+  playCounts,
   selectVisitVariant,
   type CharacterManifest,
+  type PlayCounts,
   type SceneDialogueKey,
   type VisitVariant,
 } from "../character/manifest";
+import { LINE_CATALOG, lineForVisit, type CatalogAddition, type DialogueLines } from "./lines";
 import { sceneDirectionFromStage } from "./stage";
 import type { SceneAction, SceneDirection } from "./types";
 
 export const SCENE_DIALOGUE = {
-  testAppearance: "Just checking in.",
-  workComplete: "Work is done. Time for a break.",
-  breakComplete: "Break's over. Back to it when you're ready.",
-  aside: "Just a little aside.",
+  testAppearance: LINE_CATALOG.testAppearance.lines[0],
+  workComplete: LINE_CATALOG.workComplete.lines[0],
+  breakComplete: LINE_CATALOG.breakComplete.lines[0],
+  aside: LINE_CATALOG.aside.lines[0],
 } as const satisfies Record<SceneDialogueKey, string>;
+
+export type LineChoice = {
+  longWork?: boolean;
+  avoid?: string | null;
+  random?: () => number;
+  catalog?: Record<SceneDialogueKey, DialogueLines>;
+  additions?: readonly CatalogAddition[];
+};
+
+export function dialogueKeyFor(trigger: string): SceneDialogueKey {
+  if (trigger === "pomodoro.work_completed") {
+    return "workComplete";
+  }
+  if (trigger === "pomodoro.break_completed") {
+    return "breakComplete";
+  }
+  if (trigger === "random.appearance") {
+    return "aside";
+  }
+  return "testAppearance";
+}
 
 export function sceneFor(
   trigger: string,
   manifest: CharacterManifest,
   stage: Stage,
+  options: LineChoice = {},
 ): SceneAction[] {
   const direction = sceneDirectionFromStage(stage);
   const variant = selectVisitVariant(manifest.visit);
-  if (trigger === "pomodoro.work_completed") {
-    return visit(lineFor(manifest, "workComplete"), direction, variant);
-  }
-  if (trigger === "pomodoro.break_completed") {
-    return visit(lineFor(manifest, "breakComplete"), direction, variant);
-  }
-  if (trigger === "random.appearance") {
-    return visit(lineFor(manifest, "aside"), direction, variant);
-  }
-  return visit(lineFor(manifest, "testAppearance"), direction, variant);
+  return visit(
+    lineFor(manifest, dialogueKeyFor(trigger), options),
+    direction,
+    variant,
+    playCounts(manifest),
+  );
 }
 
 export function lineFor(
   manifest: CharacterManifest,
   key: SceneDialogueKey,
+  options: LineChoice = {},
 ): string {
-  return manifest.dialogue[key] ?? SCENE_DIALOGUE[key];
+  return lineForVisit(manifest, key, options);
 }
 
 function visit(
   text: string,
   direction: SceneDirection,
   variant: VisitVariant,
+  counts: PlayCounts,
 ): SceneAction[] {
-  const speak: SceneAction = { type: "speak", text, durationMs: 2_200 };
+  const speak: SceneAction = { type: "speak", text, plays: counts.talk };
+  const beforeLine: SceneAction[] =
+    counts.idle === undefined
+      ? [{ type: "land" }]
+      : [{ type: "rest", plays: counts.idle }];
   if (variant === "in-place") {
-    return [{ type: "appear", direction }, speak];
+    return [{ type: "appear", direction }, ...beforeLine, speak];
   }
 
   return [
-    { type: "enter", direction, durationMs: 1_200 },
+    { type: "enter", direction, plays: counts.entrance },
+    ...beforeLine,
     speak,
-    { type: "exit", direction, durationMs: 1_000 },
+    { type: "exit", direction, plays: counts.entrance },
   ];
 }

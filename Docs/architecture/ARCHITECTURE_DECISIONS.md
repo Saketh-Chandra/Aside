@@ -339,13 +339,13 @@ Format `1` requires a `visit` list. `idle` and `talk` stay required mappings. `w
 
 ## ADR-018 --- Settings can author a Package; the Line catalog speaks when Dialogue is empty
 
-Status: Accepted. Not the alpha slice.
+Status: Accepted. Built.
 
 Standalone record: [`../adr/0018-settings-authored-package-and-line-catalog.md`](../adr/0018-settings-authored-package-and-line-catalog.md)
 
 ### Decision
 
-Settings can create a Package from a GLB. The person assigns idle, talk, and the entrance Clip, and chooses `walk-on` or `in-place`. The entrance Clip may be a walk, a fly, or a swing. Aside writes the Package with empty Dialogue and Import installs it. The Line catalog speaks until that Character has Dialogue for the Trigger. Dialogue lists are Format `2`. Format `1` remains the contract until this is built.
+Settings can create a Package from a GLB. The person assigns idle, talk, and the entrance Clip, and chooses `walk-on` or `in-place`. The entrance Clip may be a walk, a fly, or a swing. Aside writes the Package with empty Dialogue and Import installs it. The Line catalog speaks until that Character has Dialogue for the Trigger. Dialogue lists are Format `2`. Format `1` stays valid.
 
 ### Reason
 
@@ -353,13 +353,33 @@ A finished folder is the wrong first step for someone who has a model and does n
 
 ### Consequence
 
-The Package ID comes from the whole display name. Reserved ids stay `scout`, `fox`, and `spider-man`. An edit that keeps the Package ID asks with an Alert Dialog before replacing Aside's copy. Long Work is a finished Work interval of at least 50 minutes and narrows `workComplete` only. Folder Import stays. Chains of Scenes, other travel paths, desk-time tracking, on-device generation, and the AI harness stay later.
+The Package ID comes from the whole display name. Reserved ids stay `scout`, `fox`, and `spider-man`. An edit that keeps the Package ID asks with an Alert Dialog before replacing Aside's copy. Before Save, the form can play those choices as **Make an appearance**. That visit does not write a Package, does not change the Selected Character, and has no Dialogue, so the Line catalog speaks. The Appearance surface opens after the Settings request returns, because opening it during the request freezes Settings on Windows. Long Work is a finished Work interval of at least 50 minutes and narrows `workComplete` only. Folder Import stays. Chains of Scenes, other travel paths, desk-time tracking, on-device generation, and the AI harness stay later.
+
+------------------------------------------------------------------------
+
+## ADR-020 --- A visit waits for whole Plays
+
+Status: Accepted. Built.
+
+Standalone record: [`../adr/0020-visit-waits-for-whole-plays.md`](../adr/0020-visit-waits-for-whole-plays.md)
+
+### Decision
+
+A visit step waits for a whole number of Plays of its Clip. The fixed 1.2s, 2.2s, and 1.0s clocks are removed. Talk and entrance default to 1 Play. The idle count is optional: unset, the idle Clip is only the landing frame; set, the Character holds that many Plays at the rest spot before the line. The counts belong to the Character in Manifest Format `3`. Format `1` and Format `2` stay valid and mean those defaults.
+
+### Reason
+
+The clocks were stopping Clips mid-way, and holding a short talk Clip's last frame until 2.2s. A typed duration or a sped-up Clip would keep that mismatch. An idle hold on every Character would add a rest the installed Packages were not authored with.
+
+### Consequence
+
+Built. The scene waits for whole Plays. Format `3` keeps Format `2` Dialogue and is recorded in [CHARACTER_PACKAGE_FORMAT_3.md](../CHARACTER_PACKAGE_FORMAT_3.md). Test Appearance plays the form's counts and does not write the Package. The Built-in Character has no Edit control, so Scout stays at 1 Play and no idle hold. One line covers the whole talk step. Send away still stops the Clip that is playing. The published variants stay `walk-on` and `in-place`.
 
 ------------------------------------------------------------------------
 
 ### O-001 --- Keep WebView alive vs recreate
 
-Accepted in [ADR 0019](../adr/0019-release-appearance-surface-at-idle.md). The Appearance surface is prepared late in a running Pomodoro, shown when the interval finishes, and released at Idle. Random visits and tray clicks start at their Trigger. A visit that is not on the Stage within 2 seconds is a Missed Appearance. This is not built. An unsigned-build idle measurement can still reopen it.
+Accepted in [ADR 0019](../adr/0019-release-appearance-surface-at-idle.md). Built. The Appearance surface is prepared during the last 2 seconds of a running Pomodoro, and during the last 2 seconds before a random deadline that is still ahead and would be allowed. It is shown when that Trigger is due, and released at Idle. **Make an appearance** starts at its Trigger. A random deadline that is already 2 or more seconds old is rolled forward and is not a Missed Appearance. A visit that is not on the Stage within 2 seconds is a Missed Appearance.
 
 Compare:
 

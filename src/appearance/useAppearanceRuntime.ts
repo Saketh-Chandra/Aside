@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { appearanceCancelSchema, appearanceStartSchema } from "./events";
 import {
@@ -10,10 +11,13 @@ import {
 } from "./ipc";
 import { useAppearanceStore } from "./store";
 import { CharacterController } from "../character/CharacterController";
-import { loadPackage } from "../character/loadPackage";
+import { loadPackage, manifestFromPreview } from "../character/loadPackage";
 import { runScene } from "../scene/SceneRunner";
-import { sceneFor } from "../scene/selectScene";
-import { isAbortError, wait } from "../scene/wait";
+import { sceneFor, dialogueKeyFor } from "../scene/selectScene";
+import { getLineCatalogAdditions } from "../settings/ipc";
+import { mergeCatalog } from "../scene/lines";
+import type { SceneDialogueKey } from "../character/manifest";
+import { isAbortError } from "../scene/wait";
 import { AppearanceRenderer } from "../three/AppearanceRenderer";
 
 export function useAppearanceRuntime(
@@ -23,6 +27,7 @@ export function useAppearanceRuntime(
   const controllerRef = useRef<CharacterController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const appearanceIdRef = useRef<string | null>(null);
+  const lastLineRef = useRef<Partial<Record<SceneDialogueKey, string>>>({});
 
   useEffect(() => {
     return () => {
@@ -101,20 +106,38 @@ export function useAppearanceRuntime(
           });
         });
         renderer.startLoop();
-        const manifest = await loadPackage(characterId, abort.signal);
+        const manifest = parsed.data.preview
+          ? manifestFromPreview(
+              parsed.data.preview,
+              convertFileSrc(parsed.data.preview.modelPath),
+            )
+          : await loadPackage(characterId, abort.signal);
         await controller.load(manifest, abort.signal);
+        const additions = await getLineCatalogAdditions().catch(() => []);
+        const key = dialogueKeyFor(trigger);
+        const scene = sceneFor(trigger, manifest, stage, {
+          longWork: parsed.data.longWork,
+          avoid: lastLineRef.current[key] ?? null,
+          random: Math.random,
+          catalog: mergeCatalog(additions),
+        });
+        const spoken = scene.find((action) => action.type === "speak");
+        if (spoken?.type === "speak") {
+          lastLineRef.current[key] = spoken.text;
+        }
         useAppearanceStore.getState().setPhase("playing");
         useAppearanceStore.getState().setStatus("A character stepped into the scene.");
         await runScene(
-          sceneFor(trigger, manifest, stage),
+          scene,
           {
             appear: (direction, signal) => controller.appear(direction, signal),
-            enter: (direction, durationMs, signal) =>
-              controller.enter(direction, durationMs, signal),
-            speak: (text, durationMs, signal) =>
-              speak(controller, text, durationMs, signal),
-            exit: (direction, durationMs, signal) =>
-              controller.exit(direction, durationMs, signal),
+            enter: (direction, plays, signal) =>
+              controller.enter(direction, plays, signal),
+            land: (signal) => controller.land(signal),
+            rest: (plays, signal) => controller.rest(plays, signal),
+            speak: (text, plays, signal) => speak(controller, text, plays, signal),
+            exit: (direction, plays, signal) =>
+              controller.exit(direction, plays, signal),
           },
           abort.signal,
         );
@@ -197,15 +220,14 @@ export function useAppearanceRuntime(
 async function speak(
   controller: CharacterController,
   text: string,
-  durationMs: number,
+  plays: number,
   signal: AbortSignal,
 ) {
   const store = useAppearanceStore.getState();
   store.setDialogue(text);
-  controller.talk();
 
   try {
-    await wait(durationMs, signal);
+    await controller.speak(plays, signal);
   } finally {
     if (!signal.aborted) {
       store.setDialogue(null);

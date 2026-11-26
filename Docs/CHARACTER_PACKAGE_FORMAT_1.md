@@ -131,7 +131,7 @@ A swing, a web, a laser, or a glowing blade is a Clip and meshes in the GLB. A b
 - Manifest `format` identifies a Package-contract compatibility generation.
 - Package `version` identifies a release of one Character Package.
 
-Aside accepts format `1` exactly and reports `unsupported_format` for Format `0` and unknown generations. Format `0` Packages, including copies already in app data, fail validation until they are rewritten as Format `1`.
+Aside accepts format `1`, format `2`, and format `3`. Format `1` stays valid. Format `2` is a Dialogue key that holds a list of sentences. See [format 2](CHARACTER_PACKAGE_FORMAT_2.md). Format `3` keeps those lists and records Play counts. See [format 3](CHARACTER_PACKAGE_FORMAT_3.md). Format `1` and format `2` mean one entrance Play, one talk Play, and no idle hold.
 
 Package IDs are globally unique across built-in, development, enabled, disabled, and unavailable Packages. Import rejects every duplicate. Built-in and debug IDs such as `scout`, `fox`, and `spider-man` are reserved and cannot be shadowed.
 

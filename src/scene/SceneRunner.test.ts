@@ -9,35 +9,45 @@ function createRecordingCharacter(log: string[]): SceneCharacter {
       log.push(`appear:${direction}`);
       await wait(1, signal);
     },
-    async enter(direction, durationMs, signal) {
-      log.push(`enter:${direction}`);
-      await wait(durationMs, signal);
+    async enter(direction, plays, signal) {
+      log.push(`enter:${direction}:${plays}`);
+      await wait(plays, signal);
     },
-    async speak(text, durationMs, signal) {
-      log.push(`speak:${text}`);
-      await wait(durationMs, signal);
+    async land(signal) {
+      log.push("land");
+      await wait(1, signal);
     },
-    async exit(direction, durationMs, signal) {
-      log.push(`exit:${direction}`);
-      await wait(durationMs, signal);
+    async rest(plays, signal) {
+      log.push(`rest:${plays}`);
+      await wait(plays, signal);
+    },
+    async speak(text, plays, signal) {
+      log.push(`speak:${text}:${plays}`);
+      await wait(plays, signal);
+    },
+    async exit(direction, plays, signal) {
+      log.push(`exit:${direction}:${plays}`);
+      await wait(plays, signal);
     },
   };
 }
 
 const scene: SceneAction[] = [
-  { type: "enter", direction: "right", durationMs: 20 },
-  { type: "speak", text: "Just checking in.", durationMs: 40 },
-  { type: "exit", direction: "right", durationMs: 20 },
+  { type: "enter", direction: "right", plays: 1 },
+  { type: "land" },
+  { type: "speak", text: "Just checking in.", plays: 1 },
+  { type: "exit", direction: "right", plays: 1 },
 ];
 
 describe("scene runner", () => {
-  test("runs enter, speak, and exit in order", async () => {
+  test("runs enter, land, speak, and exit in order", async () => {
     const log: string[] = [];
     await runScene(scene, createRecordingCharacter(log), new AbortController().signal);
     expect(log).toEqual([
-      "enter:right",
-      "speak:Just checking in.",
-      "exit:right",
+      "enter:right:1",
+      "land",
+      "speak:Just checking in.:1",
+      "exit:right:1",
     ]);
   });
 
@@ -46,27 +56,48 @@ describe("scene runner", () => {
     const abort = new AbortController();
     const character = createRecordingCharacter(log);
     const originalSpeak = character.speak.bind(character);
-    character.speak = async (text, durationMs, signal) => {
+    character.speak = async (text, plays, signal) => {
       abort.abort();
-      await originalSpeak(text, durationMs, signal);
+      await originalSpeak(text, plays, signal);
     };
 
     await expect(runScene(scene, character, abort.signal)).rejects.toMatchObject({
       name: "AbortError",
     });
-    expect(log).toEqual(["enter:right", "speak:Just checking in."]);
+    expect(log).toEqual(["enter:right:1", "land", "speak:Just checking in.:1"]);
   });
 
-  test("runs appear then speak for an in-place visit", async () => {
+  test("runs appear, land, then speak for an in-place visit", async () => {
     const log: string[] = [];
     await runScene(
       [
         { type: "appear", direction: "left" },
-        { type: "speak", text: "Already here.", durationMs: 20 },
+        { type: "land" },
+        { type: "speak", text: "Already here.", plays: 1 },
       ],
       createRecordingCharacter(log),
       new AbortController().signal,
     );
-    expect(log).toEqual(["appear:left", "speak:Already here."]);
+    expect(log).toEqual(["appear:left", "land", "speak:Already here.:1"]);
+  });
+
+  test("holds the idle Clip before the line when a rest count is set", async () => {
+    const log: string[] = [];
+    await runScene(
+      [
+        { type: "enter", direction: "right", plays: 1 },
+        { type: "rest", plays: 2 },
+        { type: "speak", text: "After the rest.", plays: 2 },
+        { type: "exit", direction: "right", plays: 1 },
+      ],
+      createRecordingCharacter(log),
+      new AbortController().signal,
+    );
+    expect(log).toEqual([
+      "enter:right:1",
+      "rest:2",
+      "speak:After the rest.:2",
+      "exit:right:1",
+    ]);
   });
 });

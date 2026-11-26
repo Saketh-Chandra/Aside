@@ -3,18 +3,22 @@ import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { abortSignalForLoad } from "../character/loadPackage";
 import type { CharacterManifest } from "../character/manifest";
 import { LoadGeneration } from "../character/loadGuard";
+import { clipPlayProgress } from "../scene/playProgress";
 import { abortError, throwIfAborted } from "../scene/wait";
 import { hideAppearanceProps } from "./prepareCharacter";
 
 const TARGET_MODEL_HEIGHT = 2.1;
 
-type PositionTween = {
+type PlayWait = {
+  action: THREE.AnimationAction;
   from: number;
-  to: number;
-  startedAt: number;
-  durationMs: number;
+  to: number | null;
+  duration: number;
+  plays: number;
+  loops: number;
   resolve: () => void;
   reject: (error: Error) => void;
+  unbind: () => void;
 };
 
 export class AppearanceRenderer {
@@ -32,7 +36,7 @@ export class AppearanceRenderer {
   private running = false;
   private offsetX = 0;
   private readonly basePosition = new THREE.Vector3();
-  private tween: PositionTween | null = null;
+  private playWait: PlayWait | null = null;
   private framePending = false;
   private onFirstCharacterFrame: (() => void) | null = null;
 
@@ -95,6 +99,8 @@ export class AppearanceRenderer {
       this.basePosition.copy(this.model.position);
       this.offsetX = 0;
       this.applyOffset();
+      // The bind pose is the T-pose. Stay hidden until a Clip is applied.
+      this.model.visible = false;
       this.scene?.add(this.model);
 
       this.clips = new Map(gltf.animations.map((clip) => [clip.name, clip]));
@@ -112,22 +118,89 @@ export class AppearanceRenderer {
     }
   }
 
-  play(clipName: string, loop: boolean) {
-    if (!this.mixer) {
-      throw new Error("Character model is not loaded.");
-    }
-
-    const clip = this.clips.get(clipName);
-    if (!clip) {
-      throw new Error(`Animation clip "${clipName}" is not available.`);
-    }
-
+  pose(clipName: string) {
+    const clip = this.clip(clipName);
     this.action?.stop();
-    this.action = this.mixer.clipAction(clip);
-    this.action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
-    this.action.clampWhenFinished = !loop;
-    this.action.reset().play();
-    this.mixer.update(0);
+    const action = this.mixer!.clipAction(clip);
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.reset().play();
+    action.paused = true;
+    action.time = 0;
+    this.action = action;
+    this.mixer!.update(0);
+    this.showPosedModel();
+  }
+
+  playPlays(
+    clipName: string,
+    plays: number,
+    signal: AbortSignal,
+    slideTo?: number,
+  ): Promise<void> {
+    throwIfAborted(signal);
+    if (!Number.isInteger(plays) || plays < 1) {
+      throw new Error("A Play count is a whole number of at least 1.");
+    }
+
+    const clip = this.clip(clipName);
+    this.cancelPlay(abortError());
+    this.action?.stop();
+    const action = this.mixer!.clipAction(clip);
+    // LoopRepeat repetitions is the number of passes. One repetition ends on the last frame.
+    action.setLoop(THREE.LoopRepeat, plays);
+    action.clampWhenFinished = true;
+    action.reset().play();
+    this.action = action;
+
+    if (!(clip.duration > 0)) {
+      if (slideTo !== undefined) {
+        this.setOffsetX(slideTo);
+      }
+      this.mixer!.update(0);
+      this.showPosedModel();
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve, reject) => {
+      const wait: PlayWait = {
+        action,
+        from: this.offsetX,
+        to: slideTo ?? null,
+        duration: clip.duration,
+        plays,
+        loops: 0,
+        resolve,
+        reject,
+        unbind: () => {},
+      };
+      const onLoop = (event: { action: THREE.AnimationAction; loopDelta: number }) => {
+        if (this.playWait?.action !== event.action) {
+          return;
+        }
+        this.playWait.loops += event.loopDelta;
+      };
+      const onFinished = (event: { action: THREE.AnimationAction }) => {
+        if (this.playWait?.action !== event.action) {
+          return;
+        }
+        this.settlePlay();
+      };
+      const onAbort = () => {
+        this.cancelPlay(abortError());
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      wait.unbind = () => {
+        signal.removeEventListener("abort", onAbort);
+        this.mixer?.removeEventListener("loop", onLoop);
+        this.mixer?.removeEventListener("finished", onFinished);
+      };
+      this.mixer!.addEventListener("loop", onLoop);
+      this.mixer!.addEventListener("finished", onFinished);
+      this.playWait = wait;
+      this.mixer!.update(0);
+      this.showPosedModel();
+    });
   }
 
   setOffsetX(offsetX: number) {
@@ -135,45 +208,10 @@ export class AppearanceRenderer {
     this.applyOffset();
   }
 
-  animateOffsetX(to: number, durationMs: number, signal: AbortSignal): Promise<void> {
-    throwIfAborted(signal);
-    this.rejectTween(abortError());
-
-    if (durationMs <= 0) {
-      this.setOffsetX(to);
-      return Promise.resolve();
-    }
-
-    return new Promise((resolve, reject) => {
-      const abort = () => {
-        if (this.tween?.reject === reject) {
-          this.tween = null;
-          reject(abortError());
-        }
-      };
-
-      signal.addEventListener("abort", abort, { once: true });
-      this.tween = {
-        from: this.offsetX,
-        to,
-        startedAt: performance.now(),
-        durationMs,
-        resolve: () => {
-          signal.removeEventListener("abort", abort);
-          resolve();
-        },
-        reject: (error) => {
-          signal.removeEventListener("abort", abort);
-          reject(error);
-        },
-      };
-    });
-  }
-
   stop() {
     this.running = false;
     this.loadGuard.cancel();
-    this.rejectTween(abortError());
+    this.cancelPlay(abortError());
 
     if (this.animationFrameId !== null) {
       cancelAnimationFrame(this.animationFrameId);
@@ -194,7 +232,61 @@ export class AppearanceRenderer {
     this.camera = null;
   }
 
+  private clip(clipName: string): THREE.AnimationClip {
+    if (!this.mixer) {
+      throw new Error("Character model is not loaded.");
+    }
+
+    const clip = this.clips.get(clipName);
+    if (!clip) {
+      throw new Error(`Animation clip "${clipName}" is not available.`);
+    }
+
+    return clip;
+  }
+
+  private settlePlay() {
+    const wait = this.playWait;
+    if (!wait) {
+      return;
+    }
+
+    this.playWait = null;
+    wait.unbind();
+    if (wait.to !== null) {
+      this.setOffsetX(wait.to);
+    }
+    wait.resolve();
+  }
+
+  private cancelPlay(error: Error) {
+    const wait = this.playWait;
+    if (!wait) {
+      return;
+    }
+
+    this.playWait = null;
+    wait.unbind();
+    wait.reject(error);
+  }
+
+  private applyPlaySlide() {
+    const wait = this.playWait;
+    if (!wait || wait.to === null) {
+      return;
+    }
+
+    const progress = clipPlayProgress(
+      wait.loops,
+      wait.action.time,
+      wait.duration,
+      wait.plays,
+    );
+    this.setOffsetX(wait.from + (wait.to - wait.from) * progress);
+  }
+
   private clearModel() {
+    this.cancelPlay(abortError());
     this.action?.stop();
 
     if (this.mixer && this.model) {
@@ -213,10 +305,10 @@ export class AppearanceRenderer {
     }
   }
 
-  private rejectTween(error: Error) {
-    const tween = this.tween;
-    this.tween = null;
-    tween?.reject(error);
+  private showPosedModel() {
+    if (this.model) {
+      this.model.visible = true;
+    }
   }
 
   private applyOffset() {
@@ -278,30 +370,15 @@ export class AppearanceRenderer {
       return;
     }
 
-    this.updateTween();
     this.mixer?.update(Math.min(this.clock.getDelta(), 0.1));
+    this.applyPlaySlide();
     this.renderer.render(this.scene, this.camera);
-    if (this.framePending && this.model) {
+    if (this.framePending && this.model?.visible) {
       this.framePending = false;
       this.onFirstCharacterFrame?.();
     }
     this.animationFrameId = requestAnimationFrame(this.renderFrame);
   };
-
-  private updateTween() {
-    const tween = this.tween;
-    if (!tween) {
-      return;
-    }
-
-    const progress = Math.min((performance.now() - tween.startedAt) / tween.durationMs, 1);
-    this.setOffsetX(tween.from + (tween.to - tween.from) * progress);
-
-    if (progress >= 1) {
-      this.tween = null;
-      tween.resolve();
-    }
-  }
 }
 
 function frameModel(

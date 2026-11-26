@@ -3,6 +3,7 @@ import {
   type CharacterManifest,
 } from "./manifest";
 import type { SceneDirection } from "../scene/types";
+import { nextPaint } from "../scene/wait";
 import type { AppearanceRenderer } from "../three/AppearanceRenderer";
 
 const ENTER_FROM_X = 2.8;
@@ -35,31 +36,47 @@ export class CharacterController {
 
   async appear(direction: SceneDirection, _signal: AbortSignal): Promise<void> {
     this.renderer.setOffsetX(offsetX(direction, false));
-    this.renderer.play(this.clip("idle"), true);
+    this.renderer.pose(this.clip("idle"));
   }
 
   async enter(
     direction: SceneDirection,
-    durationMs: number,
+    plays: number,
     signal: AbortSignal,
   ): Promise<void> {
     this.renderer.setOffsetX(offsetX(direction, true));
-    this.renderer.play(this.requiredWalk(), true);
-    await this.renderer.animateOffsetX(offsetX(direction, false), durationMs, signal);
-    this.renderer.play(this.clip("idle"), true);
+    await this.renderer.playPlays(
+      this.requiredWalk(),
+      plays,
+      signal,
+      offsetX(direction, false),
+    );
   }
 
-  talk(): void {
-    this.renderer.play(this.clip("talk"), false);
+  async land(signal: AbortSignal): Promise<void> {
+    this.renderer.pose(this.clip("idle"));
+    await nextPaint(signal);
+  }
+
+  async rest(plays: number, signal: AbortSignal): Promise<void> {
+    await this.renderer.playPlays(this.clip("idle"), plays, signal);
+  }
+
+  async speak(plays: number, signal: AbortSignal): Promise<void> {
+    await this.renderer.playPlays(this.clip("talk"), plays, signal);
   }
 
   async exit(
     direction: SceneDirection,
-    durationMs: number,
+    plays: number,
     signal: AbortSignal,
   ): Promise<void> {
-    this.renderer.play(this.requiredWalk(), true);
-    await this.renderer.animateOffsetX(offsetX(direction, true), durationMs, signal);
+    await this.renderer.playPlays(
+      this.requiredWalk(),
+      plays,
+      signal,
+      offsetX(direction, true),
+    );
   }
 
   private requiredWalk(): string {

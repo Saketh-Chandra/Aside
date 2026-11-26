@@ -77,12 +77,16 @@ The Package's standing orientation of the Character in the overlay.
 _Avoid_: transform, camera fix, engine orientation, up-axis (as an engine setting)
 
 **Action**:
-An Aside-normalized performance verb the Scene requests, such as idle, walk, or talk. `walk` is the travel verb played while Aside moves the Character; its Clip may be a walk, a swing, or another in-place performance. Action idle is the resting performance during an Appearance, not the Idle phase.
+An Aside-normalized performance verb the Scene requests, such as idle, walk, or talk. `walk` is the travel verb played while Aside moves the Character; its Clip may be a walk, a swing, or another in-place performance. The idle Action is the rest performance at the rest spot before the line, not the Idle phase.
 _Avoid_: capability, animation, clip (Clip is the asset name), Idle (the Appearance phase)
 
 **Clip**:
 The animation name inside the Character's model asset.
 _Avoid_: action, track, animation (as a type)
+
+**Play**:
+One complete pass of a Clip, from its first frame through its last frame.
+_Avoid_: loop, second, timer
 
 **Fallback**:
 Playing the idle Clip when the selected Scene variant requests an Action whose mapped Clip is absent. A missing idle Clip fails the Appearance.

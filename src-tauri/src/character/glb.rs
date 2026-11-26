@@ -6,20 +6,23 @@ const GLB_MAGIC: &[u8; 4] = b"glTF";
 const CHUNK_JSON: &[u8; 4] = b"JSON";
 const GLB_VERSION: u32 = 2;
 
-pub fn inspect_glb(bytes: &[u8], idle_clip: &str) -> Result<Vec<String>, Vec<Diagnostic>> {
+pub fn list_clips(bytes: &[u8]) -> Result<Vec<String>, Vec<Diagnostic>> {
     let json = parse_glb_json(bytes).map_err(|diagnostic| vec![diagnostic])?;
     let mut diagnostics = Vec::new();
     reject_external_uris(&json, "buffers", &mut diagnostics);
     reject_external_uris(&json, "images", &mut diagnostics);
-
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
-
     let clip_names = animation_names(&json, &mut diagnostics);
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
+    Ok(clip_names)
+}
+
+pub fn inspect_glb(bytes: &[u8], idle_clip: &str) -> Result<Vec<String>, Vec<Diagnostic>> {
+    let clip_names = list_clips(bytes)?;
 
     if !clip_names.iter().any(|name| name == idle_clip) {
         return Err(vec![Diagnostic::new(

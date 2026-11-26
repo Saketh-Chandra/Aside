@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 export const PACKAGE_FORMAT = 1;
+export const PACKAGE_FORMAT_LISTS = 2;
+export const PACKAGE_FORMAT_PLAYS = 3;
 
 export const ACTION_NAMES = ["idle", "walk", "talk"] as const;
 export type ActionName = (typeof ACTION_NAMES)[number];
@@ -20,12 +22,22 @@ const PACKAGE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
 
+const sentence = z.string().min(1);
+const lineList = z.array(sentence).min(1);
+const taggedLines = z
+  .object({
+    lines: lineList,
+    longWork: lineList.optional(),
+  })
+  .strict();
+const dialogueEntry = z.union([sentence, lineList, taggedLines]);
+
 const dialogueSchema = z
   .object({
-    testAppearance: z.string().min(1).optional(),
-    workComplete: z.string().min(1).optional(),
-    breakComplete: z.string().min(1).optional(),
-    aside: z.string().min(1).optional(),
+    testAppearance: dialogueEntry.optional(),
+    workComplete: dialogueEntry.optional(),
+    breakComplete: dialogueEntry.optional(),
+    aside: dialogueEntry.optional(),
   })
   .strict();
 
@@ -49,9 +61,23 @@ const animationsSchema = z
   })
   .strict();
 
+const playCountSchema = z.number().int().min(1);
+
+const playsSchema = z
+  .object({
+    talk: playCountSchema,
+    walk: playCountSchema.optional(),
+    idle: playCountSchema.optional(),
+  })
+  .strict();
+
 export const packageManifestSchema = z
   .object({
-    format: z.literal(PACKAGE_FORMAT),
+    format: z.union([
+      z.literal(PACKAGE_FORMAT),
+      z.literal(PACKAGE_FORMAT_LISTS),
+      z.literal(PACKAGE_FORMAT_PLAYS),
+    ]),
     id: z.string().min(1).max(64).regex(PACKAGE_ID),
     displayName: z.string().min(1),
     version: z.string().regex(SEMVER, "Package version must be SemVer 2.0.0."),
@@ -63,6 +89,7 @@ export const packageManifestSchema = z
       .refine(isSafeRelativePath, "Model path must stay inside the Package folder."),
     visit: visitSchema,
     animations: animationsSchema,
+    plays: playsSchema.optional(),
     dialogue: dialogueSchema.optional().default({}),
     presentation: z
       .object({
@@ -89,6 +116,67 @@ export const packageManifestSchema = z
         message: "walk is only allowed when visit lists walk-on.",
       });
     }
+    if (manifest.format === PACKAGE_FORMAT_PLAYS) {
+      if (!manifest.plays) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["plays"],
+          message: "Format 3 records Play counts.",
+        });
+      } else if (walkOn && manifest.plays.walk === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["plays", "walk"],
+          message: "walk is required when visit lists walk-on.",
+        });
+      } else if (!walkOn && manifest.plays.walk !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["plays", "walk"],
+          message: "walk is only allowed when visit lists walk-on.",
+        });
+      }
+    } else if (manifest.plays) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["plays"],
+        message: "Play counts are format 3. Format 1 and format 2 mean one entrance Play, one talk Play, and no idle hold.",
+      });
+    }
+    const dialogueLists =
+      manifest.format === PACKAGE_FORMAT_LISTS || manifest.format === PACKAGE_FORMAT_PLAYS;
+    for (const key of SCENE_DIALOGUE_KEYS) {
+      const entry = manifest.dialogue[key];
+      if (entry === undefined) {
+        continue;
+      }
+      if (manifest.format === PACKAGE_FORMAT && typeof entry !== "string") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["dialogue", key],
+          message: "A format 1 Dialogue key is one sentence. A list is format 2.",
+        });
+      }
+      if (dialogueLists && typeof entry === "string") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["dialogue", key],
+          message: "A format 2 or format 3 Dialogue key is a list of sentences.",
+        });
+      }
+      if (
+        key !== "workComplete" &&
+        typeof entry === "object" &&
+        !Array.isArray(entry) &&
+        entry.longWork
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["dialogue", key, "longWork"],
+          message: "Long Work is a Tag on workComplete only.",
+        });
+      }
+    }
   });
 
 export type PackageManifest = z.infer<typeof packageManifestSchema>;
@@ -103,6 +191,26 @@ export function listsWalkOn(visit: readonly VisitVariant[]): boolean {
 
 export function selectVisitVariant(visit: readonly VisitVariant[]): VisitVariant {
   return listsWalkOn(visit) ? "walk-on" : "in-place";
+}
+
+export type PlayCounts = {
+  talk: number;
+  entrance: number;
+  idle?: number;
+};
+
+export function playCounts(
+  manifest: Pick<PackageManifest, "format" | "plays">,
+): PlayCounts {
+  if (manifest.format !== PACKAGE_FORMAT_PLAYS || !manifest.plays) {
+    return { talk: 1, entrance: 1 };
+  }
+
+  return {
+    talk: manifest.plays.talk,
+    entrance: manifest.plays.walk ?? 1,
+    idle: manifest.plays.idle,
+  };
 }
 
 export function parsePackageManifest(value: unknown): PackageManifest {

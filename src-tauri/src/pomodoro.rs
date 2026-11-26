@@ -11,6 +11,7 @@ pub const SLEEP_DETECT_MS: i64 = 2_000;
 pub const TRIGGER_TRAY_TEST: &str = "tray.test";
 pub const TRIGGER_WORK_COMPLETED: &str = "pomodoro.work_completed";
 pub const TRIGGER_BREAK_COMPLETED: &str = "pomodoro.break_completed";
+pub const LONG_WORK_MINUTES: u32 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

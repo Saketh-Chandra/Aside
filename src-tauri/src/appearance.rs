@@ -12,16 +12,30 @@ pub fn frame_deadline_passed(due: Instant, now: Instant) -> bool {
     now.saturating_duration_since(due) >= FIRST_FRAME_BUDGET
 }
 
-pub fn missed_appearance_message(trigger: &str) -> String {
-    let name = match trigger {
+fn trigger_label(trigger: &str) -> &'static str {
+    match trigger {
         "tray.test" => "Make an appearance",
         "pomodoro.work_completed" => "Work completed",
         "pomodoro.break_completed" => "Break completed",
         "random.appearance" => "a random visit",
         _ => "A trigger",
-    };
+    }
+}
+
+pub fn missed_appearance_message(trigger: &str) -> String {
+    let name = trigger_label(trigger);
     format!(
         "Missed Appearance. {name} ({trigger}) did not put the Character on the Stage within 2 seconds."
+    )
+}
+
+pub fn first_frame_message(trigger: &str, elapsed: Duration) -> String {
+    let name = trigger_label(trigger);
+    let millis = elapsed.as_millis();
+    format!(
+        "First frame. {name} ({trigger}) put the Character on the Stage in {}.{:03} seconds.",
+        millis / 1000,
+        millis % 1000
     )
 }
 
@@ -69,6 +83,26 @@ pub struct AppearanceStart {
     pub character_id: String,
     pub trigger: String,
     pub stage: Stage,
+    pub long_work: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<AppearancePreview>,
+}
+
+/// A visit drawn from the Settings form, before that Character is saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearancePreview {
+    pub display_name: String,
+    pub model_path: String,
+    pub visit: Vec<String>,
+    pub idle: String,
+    pub talk: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub walk: Option<String>,
+    pub talk_plays: u32,
+    pub entrance_plays: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_plays: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -88,13 +122,25 @@ pub enum LeadAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BudgetCheck {
     Pending,
-    Presented { count_random: bool },
-    Missed { trigger: String },
+    Presented {
+        count_random: bool,
+        trigger: String,
+        elapsed: Duration,
+    },
+    Missed {
+        trigger: String,
+    },
 }
 
 impl BudgetCheck {
     pub fn counts_random_presentation(&self) -> bool {
-        matches!(self, Self::Presented { count_random: true })
+        matches!(
+            self,
+            Self::Presented {
+                count_random: true,
+                ..
+            }
+        )
     }
 
     pub fn missed_trigger(&self) -> Option<&str> {
@@ -122,8 +168,11 @@ pub struct AppearanceSession {
     prepared: bool,
     surface_required: bool,
     frame_deadline: Option<Instant>,
+    triggered_at: Option<Instant>,
     frame_seen: bool,
     count_random: bool,
+    long_work: bool,
+    preview: Option<AppearancePreview>,
     next_seq: u64,
 }
 
@@ -145,8 +194,11 @@ impl AppearanceSession {
             prepared: false,
             surface_required: false,
             frame_deadline: None,
+            triggered_at: None,
             frame_seen: false,
             count_random: false,
+            long_work: false,
+            preview: None,
             next_seq: 0,
         }
     }
@@ -255,6 +307,49 @@ impl AppearanceSession {
         character_id: &str,
         now: Instant,
         count_random: bool,
+        long_work: bool,
+    ) -> Option<BegunVisit> {
+        self.begin_with(
+            trigger,
+            stage,
+            character_id,
+            now,
+            count_random,
+            long_work,
+            None,
+        )
+    }
+
+    pub fn begin_preview_visit(
+        &mut self,
+        trigger: &str,
+        stage: Stage,
+        character_id: &str,
+        now: Instant,
+        count_random: bool,
+        long_work: bool,
+        preview: AppearancePreview,
+    ) -> Option<BegunVisit> {
+        self.begin_with(
+            trigger,
+            stage,
+            character_id,
+            now,
+            count_random,
+            long_work,
+            Some(preview),
+        )
+    }
+
+    fn begin_with(
+        &mut self,
+        trigger: &str,
+        stage: Stage,
+        character_id: &str,
+        now: Instant,
+        count_random: bool,
+        long_work: bool,
+        preview: Option<AppearancePreview>,
     ) -> Option<BegunVisit> {
         if self.phase != Phase::Idle {
             return None;
@@ -271,13 +366,18 @@ impl AppearanceSession {
         self.surface_required = true;
         self.frame_seen = false;
         self.frame_deadline = Some(now + FIRST_FRAME_BUDGET);
+        self.triggered_at = Some(now);
         self.count_random = count_random;
+        self.long_work = long_work;
+        self.preview = preview.clone();
 
         let start = AppearanceStart {
             appearance_id,
             character_id: character_id.to_string(),
             trigger: trigger.to_string(),
             stage,
+            long_work: self.long_work,
+            preview,
         };
         let emit_now = self.overlay_ready;
         Some(BegunVisit { start, emit_now })
@@ -301,10 +401,20 @@ impl AppearanceSession {
         if self.frame_seen {
             return BudgetCheck::Pending;
         }
+        let elapsed = self
+            .triggered_at
+            .map(|started| now.saturating_duration_since(started))
+            .unwrap_or(Duration::ZERO);
+        let trigger = self
+            .trigger
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
         let Some(deadline) = self.frame_deadline else {
             self.frame_seen = true;
             return BudgetCheck::Presented {
                 count_random: self.count_random,
+                trigger,
+                elapsed,
             };
         };
         if now >= deadline {
@@ -313,6 +423,8 @@ impl AppearanceSession {
         self.frame_seen = true;
         BudgetCheck::Presented {
             count_random: self.count_random,
+            trigger,
+            elapsed,
         }
     }
 
@@ -342,6 +454,8 @@ impl AppearanceSession {
             character_id: self.character_id.clone()?,
             trigger: self.trigger.clone()?,
             stage: self.stage?,
+            long_work: self.long_work,
+            preview: self.preview.clone(),
         })
     }
 
@@ -377,12 +491,16 @@ impl AppearanceSession {
         self.frame_deadline = None;
         self.frame_seen = false;
         self.count_random = false;
+        self.long_work = false;
+        self.preview = None;
 
         Some(AppearanceStart {
             appearance_id,
             character_id: character_id.to_string(),
             trigger: trigger.to_string(),
             stage,
+            long_work: false,
+            preview: None,
         })
     }
 
@@ -428,8 +546,11 @@ impl AppearanceSession {
         self.prepared = false;
         self.surface_required = false;
         self.frame_deadline = None;
+        self.triggered_at = None;
         self.frame_seen = false;
         self.count_random = false;
+        self.long_work = false;
+        self.preview = None;
     }
 }
 
@@ -491,9 +612,45 @@ mod tests {
             character_id: "fox".into(),
             trigger: "random.appearance".into(),
             stage: Stage::BottomRight,
+            long_work: false,
+            preview: None,
         })
         .unwrap();
         assert_eq!(json["stage"], "bottomRight");
+        assert!(json.get("preview").is_none());
+    }
+
+    #[test]
+    fn a_preview_visit_keeps_the_model_until_the_overlay_is_ready() {
+        let preview = AppearancePreview {
+            display_name: "Pebble".into(),
+            model_path: r"C:\models\pebble.glb".into(),
+            visit: vec!["walk-on".into()],
+            idle: "Rest".into(),
+            talk: "Chat".into(),
+            walk: Some("Swing".into()),
+            talk_plays: 1,
+            entrance_plays: 1,
+            idle_plays: None,
+        };
+        let mut session = AppearanceSession::new();
+        let begun = session
+            .begin_preview_visit(
+                "tray.test",
+                Stage::Right,
+                "preview",
+                Instant::now(),
+                false,
+                false,
+                preview.clone(),
+            )
+            .unwrap();
+        assert_eq!(begun.start.preview, Some(preview.clone()));
+        assert!(!begun.emit_now);
+        let snapshot = session.note_page_ready().unwrap();
+        assert_eq!(snapshot.preview, Some(preview));
+        assert_eq!(snapshot.character_id, "preview");
+        assert_eq!(snapshot.trigger, "tray.test");
     }
 
     #[test]
@@ -617,10 +774,18 @@ mod tests {
                 TEST_CHARACTER_ID,
                 inside,
                 false,
+                false,
             )
             .expect("first visit");
         assert!(session
-            .begin_visit("tray.test", Stage::Left, TEST_CHARACTER_ID, inside, false,)
+            .begin_visit(
+                "tray.test",
+                Stage::Left,
+                TEST_CHARACTER_ID,
+                inside,
+                false,
+                false
+            )
             .is_none());
         assert_eq!(
             session.consider_lead(true, false, Some(Duration::from_secs(1)), false),
@@ -652,7 +817,12 @@ mod tests {
         assert!(timer.is_running());
         assert_eq!(timer.state().phase, IntervalPhase::Work);
         assert_eq!(
-            session.consider_lead(timer.is_running(), snoozed, Some(Duration::from_secs(1)), false),
+            session.consider_lead(
+                timer.is_running(),
+                snoozed,
+                Some(Duration::from_secs(1)),
+                false
+            ),
             LeadAction::Release
         );
         assert!(!session.surface_required());
@@ -666,7 +836,12 @@ mod tests {
         paused.pause(inside);
         assert_eq!(paused.state().status, TimerStatus::Paused);
         assert_eq!(
-            session.consider_lead(paused.is_running(), false, remaining(&paused, inside), false),
+            session.consider_lead(
+                paused.is_running(),
+                false,
+                remaining(&paused, inside),
+                false
+            ),
             LeadAction::Release
         );
         assert!(!session.surface_required());
@@ -732,6 +907,7 @@ mod tests {
                 TEST_CHARACTER_ID,
                 finished,
                 false,
+                false,
             )
             .unwrap();
         assert!(session.surface_required());
@@ -781,6 +957,7 @@ mod tests {
                 Stage::Right,
                 TEST_CHARACTER_ID,
                 finished,
+                false,
                 false,
             )
             .unwrap();
@@ -849,6 +1026,7 @@ mod tests {
                 TEST_CHARACTER_ID,
                 started,
                 true,
+                false,
             )
             .unwrap();
         schedule.accept_due(&settings, due, offset);
@@ -869,6 +1047,7 @@ mod tests {
                 TEST_CHARACTER_ID,
                 started,
                 true,
+                false,
             )
             .unwrap();
         let presented = shown.note_first_frame(
@@ -889,6 +1068,42 @@ mod tests {
     }
 
     #[test]
+    fn a_first_frame_names_the_trigger_and_the_elapsed_time() {
+        let started = Instant::now();
+        let mut session = AppearanceSession::new();
+        let begun = session
+            .begin_visit(
+                "tray.test",
+                Stage::Right,
+                TEST_CHARACTER_ID,
+                started,
+                false,
+                false,
+            )
+            .unwrap();
+        let presented = session.note_first_frame(
+            &begun.start.appearance_id,
+            started + Duration::from_millis(1_204),
+        );
+        assert_eq!(
+            presented,
+            BudgetCheck::Presented {
+                count_random: false,
+                trigger: "tray.test".to_string(),
+                elapsed: Duration::from_millis(1_204),
+            }
+        );
+        assert_eq!(
+            first_frame_message("tray.test", Duration::from_millis(1_204)),
+            "First frame. Make an appearance (tray.test) put the Character on the Stage in 1.204 seconds."
+        );
+        assert_eq!(
+            first_frame_message("random.appearance", Duration::from_millis(40)),
+            "First frame. a random visit (random.appearance) put the Character on the Stage in 0.040 seconds."
+        );
+    }
+
+    #[test]
     fn returning_to_idle_does_not_leave_the_surface_required() {
         for outcome in [
             TerminalOutcome::Completed,
@@ -902,6 +1117,7 @@ mod tests {
                     Stage::Right,
                     TEST_CHARACTER_ID,
                     Instant::now(),
+                    false,
                     false,
                 )
                 .unwrap();

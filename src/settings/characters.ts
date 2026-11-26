@@ -8,6 +8,20 @@ export const diagnosticSchema = z.object({
   remedy: z.string().optional(),
 });
 
+export const visitChoiceSchema = z.enum(["walk-on", "in-place"]);
+
+export const characterAnimationsSchema = z.object({
+  idle: z.string(),
+  walk: z.string().nullable().optional(),
+  talk: z.string(),
+});
+
+export const characterPlaysSchema = z.object({
+  talk: z.number().int().min(1),
+  walk: z.number().int().min(1).optional(),
+  idle: z.number().int().min(1).optional(),
+});
+
 export const characterRecordSchema = z.object({
   id: z.string().min(1),
   displayName: z.string().min(1),
@@ -21,6 +35,9 @@ export const characterRecordSchema = z.object({
   installedPath: z.string().nullable().optional(),
   modelPath: z.string().nullable().optional(),
   model: z.string().nullable().optional(),
+  visit: z.array(visitChoiceSchema).nullable().optional(),
+  animations: characterAnimationsSchema.nullable().optional(),
+  plays: characterPlaysSchema.nullable().optional(),
   diagnostics: z.array(diagnosticSchema),
 });
 

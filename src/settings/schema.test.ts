@@ -55,28 +55,31 @@ describe("settings schema", () => {
   });
 
   test("accepts a character inventory with Scout selected", () => {
-    expect(
-      characterInventorySchema.parse({
-        selectedId: "scout",
-        pending: null,
-        characters: [
-          {
-            id: "scout",
-            displayName: "Scout",
-            version: "0.1.0",
-            author: "Aside",
-            description: "An original checker robot.",
-            source: "builtin",
-            enabled: true,
-            selected: true,
-            available: true,
-            installedPath: null,
-            modelPath: null,
-            model: "character.glb",
-            diagnostics: [],
-          },
-        ],
-      }).selectedId,
-    ).toBe("scout");
+    const inventory = characterInventorySchema.parse({
+      selectedId: "scout",
+      pending: null,
+      characters: [
+        {
+          id: "scout",
+          displayName: "Scout",
+          version: "0.1.0",
+          author: "Aside",
+          description: "An original checker robot.",
+          source: "builtin",
+          enabled: true,
+          selected: true,
+          available: true,
+          installedPath: null,
+          modelPath: null,
+          model: "character.glb",
+          visit: ["walk-on"],
+          animations: { idle: "idle", talk: "talk", walk: "walk" },
+          diagnostics: [],
+        },
+      ],
+    });
+    expect(inventory.selectedId).toBe("scout");
+    expect(inventory.characters[0]?.visit).toEqual(["walk-on"]);
+    expect(inventory.characters[0]?.animations?.walk).toBe("walk");
   });
 });

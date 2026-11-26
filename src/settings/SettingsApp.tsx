@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Button } from "@/components/ui/button";
 import { loadSettings, loadTimerSnapshot, loadCharacterInventory, reportSettingsReady, saveSettings, exportDiagnosticLog, openAlphaNotes } from "./ipc";
 import { CharactersSection } from "./CharactersSection";
+import { LineCatalogSection } from "./LineCatalogSection";
 import { timerSnapshotSchema, type TimerSnapshot } from "./schema";
 import { characterInventorySchema, type CharacterInventory } from "./characters";
 import { messageOf } from "./errors";
@@ -188,6 +189,8 @@ export function SettingsApp() {
           onNotice={setNotice}
           onError={setError}
         />
+
+        <LineCatalogSection onError={setError} onNotice={setNotice} />
 
         <section className="space-y-4">
           <Field

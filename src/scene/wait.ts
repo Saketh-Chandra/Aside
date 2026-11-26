@@ -12,6 +12,24 @@ export function throwIfAborted(signal: AbortSignal): void {
   }
 }
 
+export function nextPaint(signal: AbortSignal): Promise<void> {
+  throwIfAborted(signal);
+
+  return new Promise((resolve, reject) => {
+    const frame = requestAnimationFrame(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    });
+
+    const onAbort = () => {
+      cancelAnimationFrame(frame);
+      reject(abortError());
+    };
+
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export function wait(ms: number, signal: AbortSignal): Promise<void> {
   throwIfAborted(signal);
 

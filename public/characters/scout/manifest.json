@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "id": "scout",
   "displayName": "Scout",
   "version": "0.1.0",
@@ -13,9 +13,9 @@
     "talk": "talk"
   },
   "dialogue": {
-    "testAppearance": "Checking the edge. That's the visit.",
-    "workComplete": "Work interval's done. Take the break.",
-    "breakComplete": "Break's over. Back to it.",
-    "aside": "A short look-in. The break still counts."
+    "testAppearance": ["Checking the edge. That's the visit.", "Edge is clear. That's enough."],
+    "workComplete": ["Work interval's done. Take the break.", "Work's finished. The break is yours."],
+    "breakComplete": ["Break's over. Back to it.", "Break's done. Back you go."],
+    "aside": ["A short look-in. The break still counts.", "Just the edge. Then I'm gone."]
   }
 }

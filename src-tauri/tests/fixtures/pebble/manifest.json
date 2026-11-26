@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "id": "pebble",
+  "displayName": "Pebble",
+  "version": "0.1.0",
+  "author": "Aside",
+  "description": "A small stone that stays where it lands.",
+  "model": "character.glb",
+  "visit": ["in-place"],
+  "animations": {
+    "idle": "idle",
+    "talk": "idle"
+  },
+  "dialogue": {
+    "testAppearance": "Pebble. Staying put.",
+    "workComplete": "Work's done. The stone didn't move.",
+    "breakComplete": "Break's over. Still here.",
+    "aside": "A short look. That's the visit."
+  }
+}
