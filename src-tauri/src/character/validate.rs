@@ -927,21 +927,15 @@ fn parse_plays(
 
     let Some(value) = value else {
         diagnostics.push(
-            Diagnostic::new(
-                CODE_MANIFEST_INVALID_JSON,
-                "Format 3 records Play counts.",
-            )
-            .with_field("plays"),
+            Diagnostic::new(CODE_MANIFEST_INVALID_JSON, "Format 3 records Play counts.")
+                .with_field("plays"),
         );
         return None;
     };
     let Some(object) = value.as_object() else {
         diagnostics.push(
-            Diagnostic::new(
-                CODE_MANIFEST_INVALID_JSON,
-                "plays must be an object.",
-            )
-            .with_field("plays"),
+            Diagnostic::new(CODE_MANIFEST_INVALID_JSON, "plays must be an object.")
+                .with_field("plays"),
         );
         return None;
     };
@@ -1874,9 +1868,16 @@ mod tests {
         .unwrap();
         let validated = validate_package(&paced, &empty_context()).expect("format 3");
         assert_eq!(validated.manifest.format, 3);
-        assert_eq!(validated.manifest.plays.as_ref().map(|plays| plays.talk), Some(2));
         assert_eq!(
-            validated.manifest.plays.as_ref().and_then(|plays| plays.idle),
+            validated.manifest.plays.as_ref().map(|plays| plays.talk),
+            Some(2)
+        );
+        assert_eq!(
+            validated
+                .manifest
+                .plays
+                .as_ref()
+                .and_then(|plays| plays.idle),
             Some(1)
         );
         assert_eq!(
@@ -1902,7 +1903,9 @@ mod tests {
         )
         .unwrap();
         let error = validate_package(&counted, &empty_context()).unwrap_err();
-        assert!(error.iter().any(|diagnostic| diagnostic.field.as_deref() == Some("plays")));
+        assert!(error
+            .iter()
+            .any(|diagnostic| diagnostic.field.as_deref() == Some("plays")));
 
         let zero = unique_dir().join("zero-plays");
         fs::create_dir_all(&zero).unwrap();
@@ -1923,8 +1926,7 @@ mod tests {
         .unwrap();
         let error = validate_package(&zero, &empty_context()).unwrap_err();
         assert!(error.iter().any(|diagnostic| {
-            diagnostic.field.as_deref() == Some("plays.idle")
-                && diagnostic.message.contains("Zero")
+            diagnostic.field.as_deref() == Some("plays.idle") && diagnostic.message.contains("Zero")
         }));
 
         let tagged = unique_dir().join("tagged-aside");

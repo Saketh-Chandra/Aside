@@ -216,7 +216,6 @@ impl AppearanceSession {
         self.phase == Phase::Idle
     }
 
-    #[cfg(any(debug_assertions, test))]
     pub fn is_presenting(&self) -> bool {
         self.phase == Phase::Presenting
     }

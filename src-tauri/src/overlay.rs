@@ -241,8 +241,8 @@ mod tests {
             width: 1280,
             height: 680,
         };
-        let scaled = LogicalSize::new(OVERLAY_LOGICAL_WIDTH, OVERLAY_LOGICAL_HEIGHT)
-            .to_physical::<u32>(2.0);
+        let scaled =
+            LogicalSize::new(OVERLAY_LOGICAL_WIDTH, OVERLAY_LOGICAL_HEIGHT).to_physical::<u32>(2.0);
         assert!(scaled.height as i32 > work.height as i32);
         assert_eq!(overlay_origin(Stage::Right, work, scaled).y, work.y);
 
@@ -297,7 +297,10 @@ mod tests {
 
         let placement = placement_for(Stage::Right, work, outer);
         assert_eq!(placement.size, PhysicalSize::new(900, 360));
-        assert_eq!(placement.position, PhysicalPosition::new(0, 40 + (700 - 360) / 2));
+        assert_eq!(
+            placement.position,
+            PhysicalPosition::new(0, 40 + (700 - 360) / 2)
+        );
         assert!(placement.position.y > work.y);
         assert!(rect_inside(work, placement));
 

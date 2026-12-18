@@ -33,5 +33,7 @@ and format 2 stay valid and mean one entrance Play, one talk Play, and no
 idle hold. Alpha notes and the diagnostic log
 are in. The user installs the clean machines last. The Mac artifact is
 built on a Mac.
-A later public CLI, with those same commands, is how other applications
-ask Aside to make a visit. It is not the `aside-character` validator.
+The public `aside` command is accepted in
+[ADR 0023](../adr/0023-public-aside-command.md) and is not built. Local
+programs and AI harnesses use it to set up Aside and ask for a visit. It
+also checks Packages, replacing the planned `aside-character` validator.

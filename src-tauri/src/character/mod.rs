@@ -332,14 +332,18 @@ fn default_play_count() -> u32 {
 
 #[tauri::command]
 pub fn list_glb_clips(path: String) -> Result<Vec<String>, String> {
-    let bytes = fs::read(Path::new(&path)).map_err(|error| error.to_string())?;
-    glb::list_clips(&bytes).map_err(|diagnostics| {
+    read_glb_clips(Path::new(&path)).map_err(|diagnostics| {
         diagnostics
             .into_iter()
             .map(|diagnostic| diagnostic.message)
             .collect::<Vec<_>>()
             .join(" ")
     })
+}
+
+pub(crate) fn read_glb_clips(path: &Path) -> Result<Vec<String>, Vec<Diagnostic>> {
+    let bytes = fs::read(path).map_err(|error| vec![Diagnostic::io(path, &error)])?;
+    glb::list_clips(&bytes)
 }
 
 #[tauri::command]
@@ -856,6 +860,10 @@ fn character_is_busy(app: &AppHandle, id: &str) -> bool {
     let runtime = app.state::<Runtime>();
     let appearance = crate::lock(&runtime.appearance);
     !appearance.is_idle() && appearance.active_character_id() == Some(id)
+}
+
+pub(crate) fn validation_context(inventory: &CharacterInventory) -> ValidationContext {
+    import_context(inventory)
 }
 
 fn import_context(inventory: &CharacterInventory) -> ValidationContext {

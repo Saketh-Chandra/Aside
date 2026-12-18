@@ -1,8 +1,12 @@
 mod appearance;
 mod catalog;
 mod character;
+mod cli;
+mod cli_help;
+mod cli_text;
 pub mod control;
 mod diag;
+mod ipc;
 mod overlay;
 mod persist;
 mod pomodoro;
@@ -12,7 +16,7 @@ mod tray;
 
 use std::{
     path::PathBuf,
-    sync::{Mutex, MutexGuard},
+    sync::{mpsc, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -46,6 +50,11 @@ pub struct AppSnapshot {
     random_daily_cap: u32,
 }
 
+pub(crate) enum VisitReport {
+    Appeared,
+    Missed,
+}
+
 pub(crate) struct Runtime {
     appearance: Mutex<AppearanceSession>,
     pomodoro: Mutex<Pomodoro>,
@@ -59,6 +68,7 @@ pub(crate) struct Runtime {
     character_state: Mutex<character::CharacterState>,
     pending_package_op: Mutex<Option<character::PendingPackageOp>>,
     package_lock: Mutex<()>,
+    visit_report: Mutex<Option<mpsc::SyncSender<VisitReport>>>,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -145,6 +155,26 @@ fn persist_timer(runtime: &Runtime, state: &TimerState) {
 fn persist_random(runtime: &Runtime, state: &RandomState) {
     if let Err(error) = write_json(&random_state_path(&runtime.data_dir), state) {
         eprintln!("failed to persist random state: {error}");
+    }
+}
+
+pub(crate) fn timer_snapshot(app: &AppHandle) -> TimerSnapshot {
+    current_snapshot(app).timer
+}
+
+pub(crate) fn begin_visit_wait(app: &AppHandle, tx: mpsc::SyncSender<VisitReport>) {
+    let runtime = app.state::<Runtime>();
+    *lock(&runtime.visit_report) = Some(tx);
+}
+
+pub(crate) fn report_visit(app: &AppHandle, report: VisitReport) {
+    let Some(runtime) = app.try_state::<Runtime>() else {
+        return;
+    };
+    let tx = lock(&runtime.visit_report).take();
+    drop(runtime);
+    if let Some(tx) = tx {
+        let _ = tx.send(report);
     }
 }
 
@@ -359,6 +389,7 @@ fn apply_budget(app: &AppHandle, check: BudgetCheck) {
         let runtime = app.state::<Runtime>();
         diag::append(&runtime.data_dir, &first_frame_message(trigger, *elapsed));
         drop(runtime);
+        report_visit(app, VisitReport::Appeared);
     }
     if check.counts_random_presentation() {
         let runtime = app.state::<Runtime>();
@@ -373,6 +404,7 @@ fn apply_budget(app: &AppHandle, check: BudgetCheck) {
 }
 
 fn record_miss(app: &AppHandle, trigger: &str) {
+    report_visit(app, VisitReport::Missed);
     let runtime = app.state::<Runtime>();
     diag::append(&runtime.data_dir, &missed_appearance_message(trigger));
     drop(runtime);
@@ -473,10 +505,10 @@ pub(crate) fn on_start_pause(app: &AppHandle) {
     match current_snapshot(app).timer.status {
         TimerStatus::Running => pause_timer(app),
         TimerStatus::Ready | TimerStatus::Paused => start_timer(app),
-    }
+    };
 }
 
-fn start_timer(app: &AppHandle) {
+pub(crate) fn start_timer(app: &AppHandle) -> bool {
     let runtime = app.state::<Runtime>();
     let settings = lock(&runtime.settings).clone();
     let started = lock(&runtime.pomodoro).start(&settings, Instant::now(), SystemTime::now());
@@ -485,14 +517,17 @@ fn start_timer(app: &AppHandle) {
         try_dispatch(app);
     }
     reconcile_lead(app);
+    started
 }
 
-fn pause_timer(app: &AppHandle) {
+pub(crate) fn pause_timer(app: &AppHandle) -> bool {
     let runtime = app.state::<Runtime>();
-    if lock(&runtime.pomodoro).pause(Instant::now()) {
+    let paused = lock(&runtime.pomodoro).pause(Instant::now());
+    if paused {
         persist_and_refresh(app);
     }
     reconcile_lead(app);
+    paused
 }
 
 pub(crate) fn reset_timer(app: &AppHandle) {
@@ -511,7 +546,7 @@ pub(crate) fn on_snooze_toggle(app: &AppHandle) {
     }
 }
 
-fn snooze_appearances(app: &AppHandle) {
+pub(crate) fn snooze_appearances(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
     let minutes = lock(&runtime.settings).snooze_minutes;
     lock(&runtime.pomodoro).snooze(minutes, SystemTime::now());
@@ -519,7 +554,7 @@ fn snooze_appearances(app: &AppHandle) {
     reconcile_lead(app);
 }
 
-fn resume_appearances(app: &AppHandle) {
+pub(crate) fn resume_appearances(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
     lock(&runtime.pomodoro).resume_appearances();
     persist_and_refresh(app);
@@ -773,7 +808,6 @@ fn overlay_ready(app: AppHandle) {
         emit_appearance_start(&app, &start);
     }
     try_dispatch(&app);
-    control::flush_pending(&app);
 }
 
 #[tauri::command]
@@ -816,15 +850,19 @@ fn get_settings(runtime: State<Runtime>) -> Settings {
 #[tauri::command]
 fn save_settings(input: SettingsInput, app: AppHandle) -> Result<Settings, String> {
     let settings = Settings::from_input(input)?;
+    apply_settings(&app, settings.clone());
+    Ok(settings)
+}
+
+pub(crate) fn apply_settings(app: &AppHandle, settings: Settings) {
     let runtime = app.state::<Runtime>();
     *lock(&runtime.settings) = settings.clone();
     persist_settings(&runtime, &settings);
     let now = Utc::now();
     lock(&runtime.random).ensure_scheduled(&settings, now, local_offset());
     persist_random(&runtime, lock(&runtime.random).state());
-    refresh_tray(&app);
-    emit_status(&app);
-    Ok(settings)
+    refresh_tray(app);
+    emit_status(app);
 }
 
 #[tauri::command]
@@ -877,6 +915,7 @@ pub fn run() {
                 character_state: Mutex::new(character_state),
                 pending_package_op: Mutex::new(None),
                 package_lock: Mutex::new(()),
+                visit_report: Mutex::new(None),
             });
 
             let runtime = app.state::<Runtime>();

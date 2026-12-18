@@ -726,8 +726,7 @@ mod tests {
         assert!(!capped.wants_surface_lead(&settings, now, offset(), lead, false, false));
 
         let mut cooling = schedule_due_in(now, 1_500);
-        cooling.state.cooldown_until_utc_ms =
-            Some((now + Duration::minutes(1)).timestamp_millis());
+        cooling.state.cooldown_until_utc_ms = Some((now + Duration::minutes(1)).timestamp_millis());
         assert!(!cooling.wants_surface_lead(&settings, now, offset(), lead, false, false));
 
         let early = utc(2026, 9, 6, 8, 0);

@@ -2,6 +2,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    aside_lib::control::prepare_debug_control();
+    aside_lib::control::prepare();
     aside_lib::run()
 }

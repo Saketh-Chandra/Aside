@@ -1,535 +1,142 @@
-//! Debug-only control for a running Aside process, plus a release single-instance lock.
+//! The public `aside` command, plus the single-instance lock.
 //!
-//! A second debug launch with a command talks to the first process and does not
-//! open another window. Release builds do not listen for those commands. A
-//! second release launch exits so the tray stays a single icon. These command
-//! names are the protocol a later public control CLI will keep. This is not
-//! the `aside-character` validator.
+//! A second launch with no command exits. A second launch with a command
+//! talks to the running Aside over a local pipe and does not open another
+//! window. Commands that need Aside start it when it is closed. `check` and
+//! `clips` run in the command process. Debug visit names are not part of a
+//! release build.
+//!
+//! The running Aside always answers in JSON. The command process prints that
+//! JSON for `--json`, and otherwise turns it into text: successes on stdout,
+//! failures on stderr.
 
-use tauri::AppHandle;
-
-#[cfg(any(debug_assertions, test))]
 use std::{
     env,
-    path::{Path, PathBuf},
-};
-
-#[cfg(any(debug_assertions, test))]
-use crate::{
-    pomodoro::{TRIGGER_BREAK_COMPLETED, TRIGGER_TRAY_TEST, TRIGGER_WORK_COMPLETED},
-    random::TRIGGER_RANDOM,
-};
-
-#[cfg(debug_assertions)]
-use std::{
-    fs,
-    io::{self, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
-    process,
-    sync::Mutex,
-    thread,
+    io::{self, Write},
+    process::{self, Stdio},
+    sync::{mpsc, Mutex},
     time::Duration,
 };
 
-#[cfg(debug_assertions)]
-use tauri::Manager;
+use serde_json::Value;
+use tauri::{AppHandle, Manager};
 
-#[cfg(debug_assertions)]
 use crate::{
-    character::{self, Diagnostic, MutationStatus},
-    lock, Runtime,
+    character::{self, AuthorCharacterInput, MutationResult, MutationStatus},
+    cli::{self, command_name, Command, Outcome, PomodoroAction, Request},
+    cli_text::{self, Style},
+    ipc::{self, Reply},
+    pomodoro::TRIGGER_TRAY_TEST,
+    VisitReport,
 };
 
 #[cfg(any(debug_assertions, test))]
-const USAGE: &str = "\
-Commands:
-  aside appearance
-  aside send-away
-  aside random
-  aside work-complete
-  aside break-complete
-  aside import <folder>
-  aside quit";
+use crate::{
+    pomodoro::{TRIGGER_BREAK_COMPLETED, TRIGGER_WORK_COMPLETED},
+    random::TRIGGER_RANDOM,
+};
 
-#[cfg(debug_assertions)]
-const COMMAND_LIMIT: usize = 64 * 1024;
+const INSTANCE_NAME: &str = "Local\\com.saketh-chandra.aside";
 
-#[cfg(any(debug_assertions, test))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Command {
-    Appearance,
-    SendAway,
-    Random,
-    WorkComplete,
-    BreakComplete,
-    Import(PathBuf),
+enum Job {
+    Ready(Outcome),
+    Wait(mpsc::Receiver<VisitReport>),
     Quit,
 }
 
-#[cfg(debug_assertions)]
-enum Perform {
-    Done,
-    Quit,
-}
-
-pub fn prepare_debug_control() {
-    #[cfg(debug_assertions)]
-    prepare_debug_listener();
-    #[cfg(not(debug_assertions))]
-    ensure_single_instance();
+pub fn prepare() {
+    attach_parent_console();
+    let args: Vec<String> = env::args().skip(1).collect();
+    let invocation = cli::parse_invocation(&args);
+    let json = invocation.json;
+    match invocation.request {
+        Err(error) => finish(error.outcome().value(), json),
+        Ok(Request::Launch) => {
+            if claim_named(INSTANCE_NAME) == InstanceClaim::AlreadyRunning {
+                process::exit(0);
+            }
+        }
+        Ok(Request::Help(topic)) => finish(cli::help_outcome(topic.as_deref()).value(), json),
+        Ok(Request::Version) => finish(cli::version_outcome().value(), json),
+        Ok(Request::Run(command)) => {
+            if !cli::needs_app(&command) {
+                finish(cli::perform_offline(&command).value(), json);
+            }
+            finish(deliver(&command), json);
+        }
+    }
 }
 
 pub(crate) fn install(app: &AppHandle) {
-    #[cfg(debug_assertions)]
-    start_debug_listener(app);
-    #[cfg(not(debug_assertions))]
-    {
-        let _ = app;
-    }
+    let app = app.clone();
+    let exiting = app.clone();
+    ipc::serve(move || exiting.exit(0), move |line| answer(&app, &line));
 }
 
-pub(crate) fn flush_pending(app: &AppHandle) {
-    #[cfg(debug_assertions)]
-    flush_pending_command(app);
-    #[cfg(not(debug_assertions))]
-    {
-        let _ = app;
-    }
-}
-
-#[cfg(any(debug_assertions, test))]
-fn parse_args(args: &[String]) -> Result<Option<Command>, String> {
-    let Some(verb) = args.first() else {
-        return Ok(None);
+fn deliver(command: &Command) -> Value {
+    let name = command_name(command);
+    let line = match cli::encode_line(command) {
+        Ok(line) => line,
+        Err(message) => return Outcome::fail(name, message).value(),
     };
-    if args.len() > 1 && verb != "import" {
-        return Err(format!("Unexpected argument \"{}\".\n{USAGE}", args[1]));
+    if !instance_running() && !spawn_app() {
+        return Outcome::fail(name, "Aside did not start.").value();
     }
-    let command = match verb.as_str() {
-        "appearance" => Command::Appearance,
-        "send-away" => Command::SendAway,
-        "random" => Command::Random,
-        "work-complete" => Command::WorkComplete,
-        "break-complete" => Command::BreakComplete,
-        "quit" => Command::Quit,
-        "import" => {
-            if args.len() == 1 {
-                return Err(format!("import needs a folder.\n{USAGE}"));
-            }
-            Command::Import(absolute_folder(&args[1..].join(" ")))
-        }
-        other => return Err(format!("Unknown command \"{other}\".\n{USAGE}")),
-    };
-    if let Command::Import(path) = &command {
-        reject_reserved_path_chars(path)?;
+    match ipc::request(&line, Duration::from_secs(30)) {
+        Ok(body) => serde_json::from_str::<Value>(&body)
+            .ok()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| Outcome::fail(name, "Aside sent an answer that is not JSON.").value()),
+        Err(error) => Outcome::fail(name, error.to_string()).value(),
     }
-    Ok(Some(command))
 }
 
-#[cfg(any(debug_assertions, test))]
-fn absolute_folder(path: &str) -> PathBuf {
-    let path = PathBuf::from(path);
-    if path.is_absolute() {
-        path
+fn finish(outcome: Value, json: bool) -> ! {
+    let code = outcome
+        .get("exitCode")
+        .and_then(Value::as_i64)
+        .unwrap_or(1) as i32;
+    if json {
+        emit(Stream::Out, &format!("{outcome}\n"));
     } else {
-        env::current_dir()
-            .map(|cwd| cwd.join(&path))
-            .unwrap_or(path)
+        let stream = if code == 0 { Stream::Out } else { Stream::Err };
+        let style = Style::colored(use_color(stream));
+        emit(stream, &cli_text::render(&outcome, &style));
     }
+    process::exit(code);
 }
 
-#[cfg(any(debug_assertions, test))]
-fn reject_reserved_path_chars(path: &Path) -> Result<(), String> {
-    let text = path.to_string_lossy();
-    if text.contains(['\n', '\r', '\t']) {
-        Err("The folder path cannot contain tabs or newlines.".into())
-    } else if path.to_str().is_none() {
-        Err("The folder path must be Unicode.".into())
-    } else {
-        Ok(())
-    }
-}
-
-#[cfg(any(debug_assertions, test))]
-fn encode_line(command: &Command) -> Result<String, String> {
-    let body = match command {
-        Command::Appearance => "appearance".to_string(),
-        Command::SendAway => "send-away".to_string(),
-        Command::Random => "random".to_string(),
-        Command::WorkComplete => "work-complete".to_string(),
-        Command::BreakComplete => "break-complete".to_string(),
-        Command::Quit => "quit".to_string(),
-        Command::Import(path) => {
-            let path = path.to_str().ok_or("The folder path must be Unicode.")?;
-            format!("import\t{path}")
-        }
-    };
-    Ok(format!("{body}\n"))
-}
-
-#[cfg(any(debug_assertions, test))]
-fn decode_line(line: &str) -> Result<Command, String> {
-    if let Some(path) = line.strip_prefix("import\t") {
-        if path.is_empty() {
-            return Err("import needs a folder.".into());
-        }
-        let path = PathBuf::from(path);
-        reject_reserved_path_chars(&path)?;
-        return Ok(Command::Import(path));
-    }
-    match line {
-        "appearance" => Ok(Command::Appearance),
-        "send-away" => Ok(Command::SendAway),
-        "random" => Ok(Command::Random),
-        "work-complete" => Ok(Command::WorkComplete),
-        "break-complete" => Ok(Command::BreakComplete),
-        "quit" => Ok(Command::Quit),
-        "import" => Err("import needs a folder.".into()),
-        other => Err(format!("Unknown command \"{other}\".")),
-    }
-}
-
-#[cfg(any(debug_assertions, test))]
-fn visit_trigger(command: &Command) -> Option<&'static str> {
-    match command {
-        Command::Appearance => Some(TRIGGER_TRAY_TEST),
-        Command::Random => Some(TRIGGER_RANDOM),
-        Command::WorkComplete => Some(TRIGGER_WORK_COMPLETED),
-        Command::BreakComplete => Some(TRIGGER_BREAK_COMPLETED),
-        Command::SendAway | Command::Import(_) | Command::Quit => None,
-    }
-}
-
-#[cfg(debug_assertions)]
-fn perform(app: &AppHandle, command: &Command) -> Result<Perform, String> {
-    match command {
-        Command::Appearance | Command::Random | Command::WorkComplete | Command::BreakComplete => {
-            let trigger = visit_trigger(command).expect("visit command");
-            start_visit(app, trigger).map(|_| Perform::Done)
-        }
-        Command::SendAway => {
-            let presenting = {
-                let runtime = app.state::<Runtime>();
-                let appearance = lock(&runtime.appearance);
-                appearance.is_presenting()
-            };
-            crate::send_away(app);
-            if presenting {
-                Ok(Perform::Done)
-            } else {
-                Err("No Appearance is in progress.".into())
-            }
-        }
-        Command::Import(path) => {
-            let path = path
-                .to_str()
-                .ok_or("The folder path must be Unicode.")?
-                .to_string();
-            let result = character::import_character(path, app.clone());
-            match result.status {
-                MutationStatus::Applied | MutationStatus::Waiting => Ok(Perform::Done),
-                MutationStatus::Failed | MutationStatus::NeedsConfirmation => {
-                    Err(diagnostic_summary(&result.diagnostics))
-                }
-            }
-        }
-        Command::Quit => Ok(Perform::Quit),
-    }
-}
-
-#[cfg(debug_assertions)]
-fn start_visit(app: &AppHandle, trigger: &str) -> Result<(), String> {
-    let runtime = app.state::<Runtime>();
-    let idle = lock(&runtime.appearance).is_idle();
-    drop(runtime);
-    if !idle {
-        return Err("An Appearance is already in progress.".into());
-    }
-    if crate::start_appearance(app, trigger) {
-        Ok(())
-    } else {
-        Err("The Appearance did not start.".into())
-    }
-}
-
-#[cfg(debug_assertions)]
-fn diagnostic_summary(diagnostics: &[Diagnostic]) -> String {
-    if diagnostics.is_empty() {
-        return "Import failed.".into();
-    }
-    diagnostics
-        .iter()
-        .map(|diagnostic| {
-            let remedy = diagnostic
-                .remedy
-                .as_deref()
-                .map(|remedy| format!(" {remedy}"))
-                .unwrap_or_default();
-            format!("[{}] {}{}", diagnostic.code, diagnostic.message, remedy)
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-#[cfg(debug_assertions)]
-struct Endpoint {
-    port: u16,
-    pid: u32,
-}
-
-#[cfg(debug_assertions)]
-struct EndpointGuard {
-    path: PathBuf,
-    port: u16,
-    pid: u32,
-}
-
-#[cfg(debug_assertions)]
-impl Drop for EndpointGuard {
-    fn drop(&mut self) {
-        let Ok(text) = fs::read_to_string(&self.path) else {
-            return;
-        };
-        let Some(endpoint) = parse_endpoint(&text) else {
-            return;
-        };
-        if endpoint.port == self.port && endpoint.pid == self.pid {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
-}
-
-#[cfg(debug_assertions)]
-enum Published {
-    Connected(TcpStream),
-    Unreachable,
-    Absent,
-}
-
-#[cfg(debug_assertions)]
-enum ClaimError {
-    LostRace,
-    Io(io::Error),
-}
-
-#[cfg(debug_assertions)]
-static LISTENER: Mutex<Option<TcpListener>> = Mutex::new(None);
-#[cfg(debug_assertions)]
-static PENDING: Mutex<Option<Command>> = Mutex::new(None);
-#[cfg(debug_assertions)]
-static ENDPOINT: Mutex<Option<EndpointGuard>> = Mutex::new(None);
-
-#[cfg(debug_assertions)]
-fn prepare_debug_listener() {
-    let args: Vec<String> = env::args().skip(1).collect();
-    let command = match parse_args(&args) {
+fn answer(app: &AppHandle, line: &str) -> Reply {
+    let command = match cli::decode_line(line) {
         Ok(command) => command,
-        Err(message) => {
-            eprintln!("{message}");
-            process::exit(2);
-        }
+        Err(message) => return reply(Outcome::usage(message), false),
     };
-
-    match attach() {
-        Published::Connected(stream) => {
-            let code = match command {
-                Some(command) => exchange(stream, &command),
-                None => {
-                    eprintln!("Aside is already running.");
-                    0
-                }
+    if !cli::needs_app(&command) {
+        return reply(cli::perform_offline(&command), false);
+    }
+    match dispatch(app, &command) {
+        Ok(Job::Ready(outcome)) => reply(outcome, false),
+        Ok(Job::Wait(receiver)) => {
+            let outcome = match receiver.recv_timeout(Duration::from_secs(3)) {
+                Ok(report) => visit_outcome(command_name(&command), report),
+                Err(_) => Outcome::fail(command_name(&command), "The Appearance did not report."),
             };
-            process::exit(code);
+            reply(outcome, false)
         }
-        Published::Unreachable => {
-            eprintln!("Aside is already running, but the debug control endpoint did not answer.");
-            process::exit(1);
-        }
-        Published::Absent => {
-            if let Some(command) = command {
-                *lock(&PENDING) = Some(command);
-            }
-        }
+        Ok(Job::Quit) => reply(Outcome::ok("quit"), true),
+        Err(message) => reply(Outcome::fail(command_name(&command), message), false),
     }
 }
 
-#[cfg(debug_assertions)]
-fn attach() -> Published {
-    for _ in 0..40 {
-        match read_published() {
-            Published::Connected(stream) => return Published::Connected(stream),
-            Published::Unreachable => thread::sleep(Duration::from_millis(100)),
-            Published::Absent => match claim() {
-                Ok(()) => return Published::Absent,
-                Err(ClaimError::LostRace) => thread::sleep(Duration::from_millis(50)),
-                Err(ClaimError::Io(error)) => {
-                    eprintln!("failed to open the debug control endpoint: {error}");
-                    process::exit(1);
-                }
-            },
-        }
-    }
-    Published::Unreachable
-}
-
-#[cfg(debug_assertions)]
-fn claim() -> Result<(), ClaimError> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(ClaimError::Io)?;
-    let port = listener.local_addr().map_err(ClaimError::Io)?.port();
-    let path = endpoint_path();
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path);
-    let mut file = match file {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            return Err(ClaimError::LostRace);
-        }
-        Err(error) => return Err(ClaimError::Io(error)),
-    };
-    if let Err(error) = write_endpoint(&mut file, port) {
-        drop(file);
-        let _ = fs::remove_file(&path);
-        return Err(ClaimError::Io(error));
-    }
-    drop(file);
-    *lock(&LISTENER) = Some(listener);
-    *lock(&ENDPOINT) = Some(EndpointGuard {
-        path,
-        port,
-        pid: process::id(),
-    });
-    Ok(())
-}
-
-#[cfg(debug_assertions)]
-fn write_endpoint(file: &mut fs::File, port: u16) -> io::Result<()> {
-    writeln!(file, "{port}")?;
-    writeln!(file, "{}", process::id())?;
-    file.flush()
-}
-
-#[cfg(debug_assertions)]
-fn read_published() -> Published {
-    let path = endpoint_path();
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Published::Absent,
-        Err(_) => return Published::Unreachable,
-    };
-    let Some(endpoint) = parse_endpoint(&text) else {
-        thread::sleep(Duration::from_millis(20));
-        let reread = fs::read_to_string(&path).unwrap_or_default();
-        if parse_endpoint(&reread).is_none() {
-            let _ = fs::remove_file(&path);
-            return Published::Absent;
-        }
-        return read_published();
-    };
-    if !process_alive(endpoint.pid) {
-        let _ = fs::remove_file(&path);
-        return Published::Absent;
-    }
-    let addr = SocketAddr::from(([127, 0, 0, 1], endpoint.port));
-    match TcpStream::connect_timeout(&addr, Duration::from_millis(300)) {
-        Ok(stream) => Published::Connected(stream),
-        Err(_) => Published::Unreachable,
+fn reply(outcome: Outcome, quit: bool) -> Reply {
+    Reply {
+        body: outcome.json(),
+        quit,
     }
 }
 
-#[cfg(debug_assertions)]
-fn parse_endpoint(text: &str) -> Option<Endpoint> {
-    let mut lines = text.lines();
-    let port = lines.next()?.trim().parse::<u16>().ok()?;
-    let pid = lines.next()?.trim().parse::<u32>().ok()?;
-    if port == 0 || pid == 0 {
-        None
-    } else {
-        Some(Endpoint { port, pid })
-    }
-}
-
-#[cfg(debug_assertions)]
-fn endpoint_path() -> PathBuf {
-    env::temp_dir().join("aside-debug-control.endpoint")
-}
-
-#[cfg(debug_assertions)]
-fn start_debug_listener(app: &AppHandle) {
-    let Some(listener) = lock(&LISTENER).take() else {
-        return;
-    };
-    let listener_app = app.clone();
-    thread::spawn(move || accept_loop(listener_app, listener));
-    flush_pending_command(app);
-}
-
-#[cfg(debug_assertions)]
-fn accept_loop(app: AppHandle, listener: TcpListener) {
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let app = app.clone();
-                thread::spawn(move || {
-                    if let Err(error) = serve_client(&app, stream) {
-                        eprintln!("debug control client failed: {error}");
-                    }
-                });
-            }
-            Err(error) => eprintln!("debug control accept failed: {error}"),
-        }
-    }
-}
-
-#[cfg(debug_assertions)]
-fn serve_client(app: &AppHandle, mut stream: TcpStream) -> io::Result<()> {
-    let _ = stream.set_nodelay(true);
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-    let reply = match read_command_line(&mut stream) {
-        Ok(line) => match decode_line(&line) {
-            Ok(command) => match dispatch(app, &command) {
-                Ok(Perform::Done) => "ok".to_string(),
-                Ok(Perform::Quit) => {
-                    write_reply(&mut stream, "ok")?;
-                    app.exit(0);
-                    return Ok(());
-                }
-                Err(message) => error_reply(&message),
-            },
-            Err(message) => error_reply(&message),
-        },
-        Err(error) => error_reply(&error.to_string()),
-    };
-    write_reply(&mut stream, &reply)
-}
-
-#[cfg(debug_assertions)]
-fn read_command_line(stream: &mut TcpStream) -> io::Result<String> {
-    let mut line = Vec::new();
-    let mut byte = [0u8; 1];
-    loop {
-        if line.len() >= COMMAND_LIMIT {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "command is too long",
-            ));
-        }
-        match stream.read(&mut byte)? {
-            0 => break,
-            _ if byte[0] == b'\n' => break,
-            _ if byte[0] == b'\r' => {}
-            _ => line.push(byte[0]),
-        }
-    }
-    String::from_utf8(line)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "command is not utf-8"))
-}
-
-#[cfg(debug_assertions)]
-fn dispatch(app: &AppHandle, command: &Command) -> Result<Perform, String> {
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+fn dispatch(app: &AppHandle, command: &Command) -> Result<Job, String> {
+    let (tx, rx) = mpsc::sync_channel(1);
     let command = command.clone();
     let app_main = app.clone();
     app.run_on_main_thread(move || {
@@ -540,83 +147,347 @@ fn dispatch(app: &AppHandle, command: &Command) -> Result<Perform, String> {
         .map_err(|_| "Aside did not answer.".to_string())?
 }
 
-#[cfg(debug_assertions)]
-fn flush_pending_command(app: &AppHandle) {
-    let Some(command) = lock(&PENDING).take() else {
-        return;
-    };
-    match perform(app, &command) {
-        Ok(Perform::Quit) => app.exit(0),
-        Ok(Perform::Done) => {}
-        Err(message) => eprintln!("debug control: {message}"),
-    }
-}
-
-#[cfg(debug_assertions)]
-fn exchange(mut stream: TcpStream, command: &Command) -> i32 {
-    let _ = stream.set_nodelay(true);
-    let line = match encode_line(command) {
-        Ok(line) => line,
-        Err(message) => {
-            eprintln!("{message}");
-            return 1;
+fn perform(app: &AppHandle, command: &Command) -> Result<Job, String> {
+    let job = match command {
+        Command::Appearance => start_visit(app, "appearance", TRIGGER_TRAY_TEST, true)?,
+        Command::SendAway => Job::Ready(send_away(app)),
+        Command::Import(path) => Job::Ready(mutation_outcome(
+            "import",
+            character::import_character(path.display().to_string(), app.clone()),
+        )),
+        Command::Quit => Job::Quit,
+        Command::Pomodoro(action) => Job::Ready(pomodoro(app, *action)),
+        Command::Snooze => {
+            crate::snooze_appearances(app);
+            Job::Ready(timer_outcome(app, "snooze", true, None))
+        }
+        Command::ResumeAppearances => {
+            crate::resume_appearances(app);
+            Job::Ready(timer_outcome(app, "resume-appearances", true, None))
+        }
+        Command::Reload {
+            id,
+            folder,
+            confirm,
+        } => Job::Ready(
+            mutation_outcome(
+                "reload",
+                character::reload_character(
+                    id.clone(),
+                    folder.display().to_string(),
+                    *confirm,
+                    app.clone(),
+                ),
+            )
+            .field("id", id),
+        ),
+        Command::Remove(id) => Job::Ready(
+            mutation_outcome(
+                "remove",
+                character::remove_character(id.clone(), app.clone()),
+            )
+            .field("id", id),
+        ),
+        Command::Disable(id) => Job::Ready(enabled_outcome(app, "disable", id, false)),
+        Command::Enable(id) => Job::Ready(enabled_outcome(app, "enable", id, true)),
+        Command::Select(id) => {
+            Job::Ready(match character::select_character(id.clone(), app.clone()) {
+                Ok(inventory) => Outcome::ok("select")
+                    .field("id", id)
+                    .field("selectedId", inventory.selected_id),
+                Err(message) => Outcome::fail("select", message),
+            })
+        }
+        Command::Author(args) => Job::Ready(mutation_outcome(
+            "author",
+            character::author_character(
+                AuthorCharacterInput {
+                    source_glb: args.glb.display().to_string(),
+                    display_name: args.name.clone(),
+                    visit: args.visit.clone(),
+                    idle: args.idle.clone(),
+                    talk: args.talk.clone(),
+                    entrance: args.entrance.clone(),
+                    talk_plays: args.talk_plays,
+                    entrance_plays: args.entrance_plays,
+                    idle_plays: args.idle_plays,
+                    confirm_replace: args.replace,
+                },
+                app.clone(),
+            ),
+        )),
+        Command::SettingsGet => {
+            let runtime = app.state::<crate::Runtime>();
+            let settings = crate::lock(&runtime.settings).clone();
+            Job::Ready(Outcome::ok("settings").field("settings", settings))
+        }
+        Command::SettingsSet { key, value } => Job::Ready(set_setting(app, key, value)),
+        Command::CatalogList => {
+            let runtime = app.state::<crate::Runtime>();
+            let lines = crate::catalog::additions(&runtime.data_dir);
+            Job::Ready(Outcome::ok("catalog").field("lines", lines))
+        }
+        Command::CatalogAdd {
+            key,
+            text,
+            long_work,
+        } => {
+            let runtime = app.state::<crate::Runtime>();
+            let result = crate::catalog::add_line(&runtime.data_dir, key, text, *long_work);
+            drop(runtime);
+            Job::Ready(match result {
+                Ok(line) => Outcome::ok("catalog").field("line", line),
+                Err(message) => Outcome::fail("catalog", message),
+            })
+        }
+        Command::DiagnosticLog => {
+            Job::Ready(match crate::diag::export_diagnostic_log(app.clone()) {
+                Ok(path) => Outcome::ok("diagnostic-log").field("path", path),
+                Err(message) => Outcome::fail("diagnostic-log", message),
+            })
+        }
+        Command::Check(_) | Command::Clips(_) | Command::SkillInstall(_) | Command::Help => {
+            Job::Ready(cli::perform_offline(command))
+        }
+        #[cfg(any(debug_assertions, test))]
+        Command::Random => start_visit(app, "random", TRIGGER_RANDOM, false)?,
+        #[cfg(any(debug_assertions, test))]
+        Command::WorkComplete => start_visit(app, "work-complete", TRIGGER_WORK_COMPLETED, false)?,
+        #[cfg(any(debug_assertions, test))]
+        Command::BreakComplete => {
+            start_visit(app, "break-complete", TRIGGER_BREAK_COMPLETED, false)?
         }
     };
-    if stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .and_then(|_| stream.write_all(line.as_bytes()))
-        .and_then(|_| stream.flush())
-        .is_err()
-    {
-        eprintln!("Aside did not accept the command.");
-        return 1;
+    Ok(job)
+}
+
+fn start_visit(
+    app: &AppHandle,
+    name: &str,
+    trigger: &str,
+    block_when_snoozed: bool,
+) -> Result<Job, String> {
+    if block_when_snoozed && crate::timer_snapshot(app).snoozed {
+        return Ok(Job::Ready(
+            Outcome::ok(name)
+                .exit(1)
+                .field("visit", "blocked")
+                .field("reason", "snooze"),
+        ));
     }
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
-    match read_command_line(&mut stream) {
-        Ok(reply) if reply_ok(&reply) => {
-            println!("{reply}");
-            0
+    let idle = {
+        let runtime = app.state::<crate::Runtime>();
+        let idle = crate::lock(&runtime.appearance).is_idle();
+        idle
+    };
+    if !idle {
+        return Ok(Job::Ready(Outcome::fail(
+            name,
+            "An Appearance is already in progress.",
+        )));
+    }
+    let (tx, rx) = mpsc::sync_channel(1);
+    crate::begin_visit_wait(app, tx);
+    if crate::start_appearance(app, trigger) {
+        return Ok(Job::Wait(rx));
+    }
+    let outcome = match rx.try_recv() {
+        Ok(report) => visit_outcome(name, report),
+        Err(_) => Outcome::fail(name, "The Appearance did not start."),
+    };
+    Ok(Job::Ready(outcome))
+}
+
+fn visit_outcome(name: &str, report: VisitReport) -> Outcome {
+    match report {
+        VisitReport::Appeared => Outcome::ok(name).field("visit", "appeared"),
+        VisitReport::Missed => Outcome::ok(name).exit(1).field("visit", "missed"),
+    }
+}
+
+fn send_away(app: &AppHandle) -> Outcome {
+    let presenting = {
+        let runtime = app.state::<crate::Runtime>();
+        let presenting = crate::lock(&runtime.appearance).is_presenting();
+        presenting
+    };
+    crate::send_away(app);
+    if presenting {
+        Outcome::ok("send-away")
+    } else {
+        Outcome::fail("send-away", "No Appearance is in progress.")
+    }
+}
+
+fn pomodoro(app: &AppHandle, action: PomodoroAction) -> Outcome {
+    match action {
+        PomodoroAction::Start => {
+            let started = crate::start_timer(app);
+            timer_outcome(
+                app,
+                "pomodoro",
+                started,
+                (!started).then_some("The timer is already running."),
+            )
+            .field("action", "start")
         }
-        Ok(reply) if !reply.is_empty() => {
-            println!("{reply}");
-            1
+        PomodoroAction::Pause => {
+            let paused = crate::pause_timer(app);
+            timer_outcome(
+                app,
+                "pomodoro",
+                paused,
+                (!paused).then_some("The timer is not running."),
+            )
+            .field("action", "pause")
         }
-        _ => {
-            eprintln!("Aside did not answer.");
-            1
+        PomodoroAction::Reset => {
+            crate::reset_timer(app);
+            timer_outcome(app, "pomodoro", true, None).field("action", "reset")
         }
     }
 }
 
-#[cfg(debug_assertions)]
-fn write_reply(stream: &mut TcpStream, reply: &str) -> io::Result<()> {
-    stream.write_all(reply.as_bytes())?;
-    stream.write_all(b"\n")?;
-    stream.flush()
+fn timer_outcome(app: &AppHandle, command: &str, ok: bool, message: Option<&str>) -> Outcome {
+    let timer = crate::timer_snapshot(app);
+    let outcome = if ok {
+        Outcome::ok(command)
+    } else {
+        Outcome::fail(command, message.unwrap_or("The timer did not change."))
+    };
+    outcome.field("timer", timer)
 }
 
-#[cfg(debug_assertions)]
-fn error_reply(message: &str) -> String {
-    format!("error {}", message.replace(['\n', '\r'], " "))
-}
-
-#[cfg(any(debug_assertions, test))]
-fn reply_ok(reply: &str) -> bool {
-    reply == "ok" || reply.starts_with("ok ")
-}
-
-#[cfg(debug_assertions)]
-fn process_alive(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
+fn set_setting(app: &AppHandle, key: &str, value: &str) -> Outcome {
+    let runtime = app.state::<crate::Runtime>();
+    let current = crate::lock(&runtime.settings).clone();
+    drop(runtime);
+    match current.with_field(key, value) {
+        Ok(settings) => {
+            crate::apply_settings(app, settings.clone());
+            Outcome::ok("settings")
+                .field("changed", key)
+                .field("settings", settings)
+        }
+        Err(message) => Outcome::fail("settings", message),
     }
+}
+
+fn enabled_outcome(app: &AppHandle, command: &str, id: &str, enabled: bool) -> Outcome {
+    match character::set_character_enabled(id.to_string(), enabled, app.clone()) {
+        Ok(inventory) => Outcome::ok(command)
+            .field("id", id)
+            .field("selectedId", inventory.selected_id),
+        Err(message) => Outcome::fail(command, message),
+    }
+}
+
+fn mutation_outcome(command: &str, result: MutationResult) -> Outcome {
+    let ok = matches!(
+        result.status,
+        MutationStatus::Applied | MutationStatus::Waiting
+    );
+    let mut outcome = if ok {
+        Outcome::ok(command)
+    } else {
+        Outcome::fail(command, cli::diagnostics_message(&result.diagnostics))
+    };
+    outcome = outcome
+        .field("status", &result.status)
+        .field("diagnostics", &result.diagnostics)
+        .field("selectedId", result.inventory.selected_id);
+    outcome
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stream {
+    Out,
+    Err,
+}
+
+fn emit(stream: Stream, text: &str) {
     #[cfg(windows)]
     {
-        windows_process_alive(pid)
+        if write_console(stream, text) {
+            return;
+        }
+    }
+    let _ = match stream {
+        Stream::Out => {
+            let mut out = io::stdout();
+            out.write_all(text.as_bytes()).and_then(|_| out.flush())
+        }
+        Stream::Err => {
+            let mut err = io::stderr();
+            err.write_all(text.as_bytes()).and_then(|_| err.flush())
+        }
+    };
+}
+
+/// `FORCE_COLOR` turns colour on even through a pipe, such as Git Bash's
+/// terminal. Otherwise `NO_COLOR` turns it off, and only a console gets it.
+fn use_color(stream: Stream) -> bool {
+    let set = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
+    let forced = set("FORCE_COLOR").is_some_and(|value| value != "0" && value != "false");
+    let console = console_color(stream);
+    forced || (set("NO_COLOR").is_none() && console)
+}
+
+#[cfg(unix)]
+fn console_color(stream: Stream) -> bool {
+    use std::io::IsTerminal;
+    let terminal = match stream {
+        Stream::Out => io::stdout().is_terminal(),
+        Stream::Err => io::stderr().is_terminal(),
+    };
+    terminal && env::var("TERM").map_or(true, |term| term != "dumb")
+}
+
+#[cfg(not(any(windows, unix)))]
+fn console_color(_stream: Stream) -> bool {
+    false
+}
+
+fn spawn_app() -> bool {
+    let Ok(exe) = env::current_exe() else {
+        return false;
+    };
+    let mut command = process::Command::new(exe);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(|| {
+            unsafe { setsid() };
+            Ok(())
+        });
+    }
+    command.spawn().is_ok()
+}
+
+#[cfg(unix)]
+extern "C" {
+    fn setsid() -> i32;
+}
+
+fn instance_running() -> bool {
+    #[cfg(windows)]
+    {
+        windows_instance_running()
     }
     #[cfg(unix)]
     {
-        unix_process_alive(pid)
+        unix_instance_running()
     }
     #[cfg(not(any(windows, unix)))]
     {
@@ -624,59 +495,12 @@ fn process_alive(pid: u32) -> bool {
     }
 }
 
-#[cfg(all(debug_assertions, windows))]
-fn windows_process_alive(pid: u32) -> bool {
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    const STILL_ACTIVE: u32 = 259;
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
-        fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
-        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
-    }
-
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return false;
-        }
-        let mut code = 0;
-        let ok = GetExitCodeProcess(handle, &mut code);
-        CloseHandle(handle);
-        ok != 0 && code == STILL_ACTIVE
-    }
-}
-
-#[cfg(all(debug_assertions, unix))]
-fn unix_process_alive(pid: u32) -> bool {
-    process::Command::new("ps")
-        .args(["-p", &pid.to_string()])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-#[cfg(not(debug_assertions))]
-const INSTANCE_NAME: &str = "Local\\com.saketh-chandra.aside";
-
-#[cfg(any(not(debug_assertions), test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InstanceClaim {
     Acquired,
     AlreadyRunning,
 }
 
-#[cfg(not(debug_assertions))]
-fn ensure_single_instance() {
-    if claim_named(INSTANCE_NAME) == InstanceClaim::AlreadyRunning {
-        std::process::exit(0);
-    }
-}
-
-#[cfg(any(not(debug_assertions), test))]
 fn claim_named(name: &str) -> InstanceClaim {
     #[cfg(windows)]
     {
@@ -693,10 +517,179 @@ fn claim_named(name: &str) -> InstanceClaim {
     }
 }
 
-#[cfg(all(any(not(debug_assertions), test), windows))]
-fn claim_named_windows(name: &str) -> InstanceClaim {
-    use std::sync::Mutex;
+#[cfg(windows)]
+type Handle = *mut std::ffi::c_void;
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetStdHandle(kind: u32) -> Handle;
+    fn GetFileType(handle: Handle) -> u32;
+    fn AttachConsole(pid: u32) -> i32;
+    fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        security: Handle,
+        disposition: u32,
+        flags: u32,
+        template: Handle,
+    ) -> Handle;
+    fn GetConsoleMode(handle: Handle, mode: *mut u32) -> i32;
+    fn SetConsoleMode(handle: Handle, mode: u32) -> i32;
+    fn WriteConsoleW(
+        handle: Handle,
+        buffer: *const u16,
+        len: u32,
+        written: *mut u32,
+        reserved: Handle,
+    ) -> i32;
+    fn WriteFile(
+        handle: Handle,
+        buffer: *const u8,
+        len: u32,
+        written: *mut u32,
+        overlapped: Handle,
+    ) -> i32;
+}
+
+/// The windowed `aside.exe` has no console of its own. It writes to the
+/// handles it inherited, or else to the console of the shell that ran it.
+#[cfg(windows)]
+fn attach_parent_console() {
+    const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5;
+    const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4;
+    const ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFF;
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const FILE_SHARE_READ: u32 = 1;
+    const FILE_SHARE_WRITE: u32 = 2;
+    const OPEN_EXISTING: u32 = 3;
+    const FILE_TYPE_UNKNOWN: u32 = 0;
+    const INVALID: isize = -1;
+
+    fn usable(handle: Handle) -> Option<Handle> {
+        let ok = !handle.is_null()
+            && handle as isize != INVALID
+            && unsafe { GetFileType(handle) } != FILE_TYPE_UNKNOWN;
+        ok.then_some(handle)
+    }
+
+    // Reading the console mode needs GENERIC_READ as well as GENERIC_WRITE.
+    fn console() -> Option<Handle> {
+        let name: Vec<u16> = "CONOUT$".encode_utf16().chain(std::iter::once(0)).collect();
+        usable(unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null_mut(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            )
+        })
+    }
+
+    let out = usable(unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }).or_else(|| {
+        (unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0)
+            .then(console)
+            .flatten()
+    });
+    let err = usable(unsafe { GetStdHandle(STD_ERROR_HANDLE) })
+        .or_else(console)
+        .or(out);
+    let mut console = CONSOLE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *console = [out.map(|h| h as usize), err.map(|h| h as usize)];
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
+
+#[cfg(windows)]
+static CONSOLE: Mutex<[Option<usize>; 2]> = Mutex::new([None, None]);
+
+#[cfg(windows)]
+fn console_handle(stream: Stream) -> Option<Handle> {
+    let console = CONSOLE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    console[stream as usize].map(|handle| handle as Handle)
+}
+
+#[cfg(windows)]
+fn console_mode(handle: Handle) -> Option<u32> {
+    let mut mode = 0u32;
+    (unsafe { GetConsoleMode(handle, &mut mode) } != 0).then_some(mode)
+}
+
+#[cfg(windows)]
+fn console_color(stream: Stream) -> bool {
+    const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+    let Some(handle) = console_handle(stream) else {
+        return false;
+    };
+    let Some(mode) = console_mode(handle) else {
+        return false;
+    };
+    mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0
+        || unsafe { SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) } != 0
+}
+
+/// A console gets UTF-16, so names outside the console code page still show.
+#[cfg(windows)]
+fn write_console(stream: Stream, text: &str) -> bool {
+    let Some(handle) = console_handle(stream) else {
+        return false;
+    };
+    let mut written = 0u32;
+    if console_mode(handle).is_some() {
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        return unsafe {
+            WriteConsoleW(
+                handle,
+                wide.as_ptr(),
+                wide.len() as u32,
+                &mut written,
+                std::ptr::null_mut(),
+            )
+        } != 0;
+    }
+    unsafe {
+        WriteFile(
+            handle,
+            text.as_ptr(),
+            text.len() as u32,
+            &mut written,
+            std::ptr::null_mut(),
+        ) != 0
+    }
+}
+
+#[cfg(windows)]
+fn windows_instance_running() -> bool {
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenMutexW(access: u32, inherit: i32, name: *const u16) -> *mut std::ffi::c_void;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+
+    let mut wide: Vec<u16> = INSTANCE_NAME.encode_utf16().collect();
+    wide.push(0);
+    let handle = unsafe { OpenMutexW(SYNCHRONIZE, 0, wide.as_ptr()) };
+    if handle.is_null() {
+        return false;
+    }
+    unsafe { CloseHandle(handle) };
+    true
+}
+
+#[cfg(windows)]
+fn claim_named_windows(name: &str) -> InstanceClaim {
     const ERROR_ALREADY_EXISTS: u32 = 183;
 
     #[link(name = "kernel32")]
@@ -729,10 +722,38 @@ fn claim_named_windows(name: &str) -> InstanceClaim {
     InstanceClaim::Acquired
 }
 
-#[cfg(all(any(not(debug_assertions), test), unix))]
+#[cfg(unix)]
+fn unix_instance_running() -> bool {
+    use std::os::unix::io::AsRawFd;
+
+    const LOCK_EX: i32 = 2;
+    const LOCK_NB: i32 = 4;
+    const LOCK_UN: i32 = 8;
+
+    #[link(name = "c")]
+    extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+
+    let path = std::env::temp_dir().join(INSTANCE_NAME.replace(['\\', '/'], "-"));
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(_) => return false,
+    };
+    let held_by_other = unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) } != 0;
+    if !held_by_other {
+        unsafe { flock(file.as_raw_fd(), LOCK_UN) };
+    }
+    held_by_other
+}
+
+#[cfg(unix)]
 fn claim_named_unix(name: &str) -> InstanceClaim {
     use std::os::unix::io::AsRawFd;
-    use std::sync::Mutex;
 
     const LOCK_EX: i32 = 2;
     const LOCK_NB: i32 = 4;
@@ -768,90 +789,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_the_visit_commands() {
-        assert_eq!(parse_args(&[]).unwrap(), None);
-        assert_eq!(
-            parse_args(&["appearance".into()]).unwrap(),
-            Some(Command::Appearance)
-        );
-        assert_eq!(
-            parse_args(&["send-away".into()]).unwrap(),
-            Some(Command::SendAway)
-        );
-        assert_eq!(
-            parse_args(&["random".into()]).unwrap(),
-            Some(Command::Random)
-        );
-        assert_eq!(
-            parse_args(&["work-complete".into()]).unwrap(),
-            Some(Command::WorkComplete)
-        );
-        assert_eq!(
-            parse_args(&["break-complete".into()]).unwrap(),
-            Some(Command::BreakComplete)
-        );
-        assert_eq!(parse_args(&["quit".into()]).unwrap(), Some(Command::Quit));
-    }
-
-    #[test]
-    fn parses_an_import_folder() {
-        let command = parse_args(&["import".into(), "Edge".into(), "Walker".into()])
-            .unwrap()
-            .unwrap();
-        let Command::Import(path) = command else {
-            panic!("expected an import command");
-        };
-        assert!(path.is_absolute());
-        assert!(path.ends_with("Edge Walker"));
-    }
-
-    #[test]
-    fn rejects_unknown_and_incomplete_commands() {
-        let unknown = parse_args(&["dance".into()]).unwrap_err();
-        assert!(unknown.contains("appearance"));
-        assert!(unknown.contains("send-away"));
-        assert!(parse_args(&["import".into()])
-            .unwrap_err()
-            .contains("folder"));
-        assert!(parse_args(&["appearance".into(), "now".into()]).is_err());
-    }
-
-    #[test]
-    fn protocol_lines_round_trip() {
-        let commands = [
-            Command::Appearance,
-            Command::SendAway,
-            Command::Random,
-            Command::WorkComplete,
-            Command::BreakComplete,
-            Command::Quit,
-            Command::Import(PathBuf::from(r"D:\Characters\Edge Walker")),
-        ];
-        for command in commands {
-            let line = encode_line(&command).unwrap();
-            assert!(line.ends_with('\n'));
-            assert_eq!(decode_line(line.trim_end()), Ok(command));
-        }
-    }
-
-    #[test]
-    fn visit_commands_use_appearance_triggers() {
-        assert_eq!(visit_trigger(&Command::Appearance), Some(TRIGGER_TRAY_TEST));
-        assert_eq!(visit_trigger(&Command::Random), Some(TRIGGER_RANDOM));
-        assert_eq!(
-            visit_trigger(&Command::WorkComplete),
-            Some(TRIGGER_WORK_COMPLETED)
-        );
-        assert_eq!(
-            visit_trigger(&Command::BreakComplete),
-            Some(TRIGGER_BREAK_COMPLETED)
-        );
-        assert_eq!(visit_trigger(&Command::SendAway), None);
-        assert_eq!(visit_trigger(&Command::Quit), None);
-        assert_eq!(visit_trigger(&Command::Import(PathBuf::from("x"))), None);
-    }
-
-    #[test]
     fn a_second_claim_does_not_start_another_instance() {
         let name = format!(
             "Local\\aside-single-instance-{}-{}",
@@ -863,13 +800,5 @@ mod tests {
         );
         assert_eq!(claim_named(&name), InstanceClaim::Acquired);
         assert_eq!(claim_named(&name), InstanceClaim::AlreadyRunning);
-    }
-
-    #[test]
-    fn ok_replies_stay_distinct_from_errors() {
-        assert!(reply_ok("ok"));
-        assert!(reply_ok("ok imported"));
-        assert!(!reply_ok("error The overlay is not ready yet."));
-        assert!(!reply_ok(""));
     }
 }

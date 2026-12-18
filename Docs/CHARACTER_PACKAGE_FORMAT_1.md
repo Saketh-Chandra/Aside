@@ -147,7 +147,7 @@ Validators enforce limits from filesystem metadata and while reading/copying so 
 
 ## Validation
 
-The Rust validator is authoritative and reusable. The Tauri Import flow uses it first; a future `aside-character` CLI will wrap the same validator for AI harnesses and creators.
+The Rust validator is authoritative and reusable. The Tauri Import flow uses it first. `aside check <folder>` wraps the same validator, including while Aside is closed, and `aside import <folder>` installs a folder that passes.
 
 Before installation, validation must:
 

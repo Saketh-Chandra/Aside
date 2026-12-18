@@ -108,6 +108,48 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn with_field(&self, key: &str, value: &str) -> Result<Self, String> {
+        let mut input = SettingsInput {
+            work_minutes: self.work_minutes,
+            break_minutes: self.break_minutes,
+            snooze_minutes: self.snooze_minutes,
+            random_enabled: self.random_enabled,
+            random_active_start_minutes: self.random_active_start_minutes,
+            random_active_end_minutes: self.random_active_end_minutes,
+            random_interval_min_minutes: self.random_interval_min_minutes,
+            random_interval_max_minutes: self.random_interval_max_minutes,
+            random_daily_cap: self.random_daily_cap,
+            random_cooldown_minutes: self.random_cooldown_minutes,
+        };
+        match key {
+            "work-minutes" => input.work_minutes = parse_minutes(value, "Work")?,
+            "break-minutes" => input.break_minutes = parse_minutes(value, "Break")?,
+            "snooze-minutes" => input.snooze_minutes = parse_minutes(value, "Snooze")?,
+            "random-enabled" => input.random_enabled = parse_bool(value)?,
+            "active-start" => {
+                input.random_active_start_minutes = parse_minutes(value, "Active hours start")?
+            }
+            "active-end" => {
+                input.random_active_end_minutes = parse_minutes(value, "Active hours end")?
+            }
+            "interval-min" => {
+                input.random_interval_min_minutes = parse_minutes(value, "Interval minimum")?
+            }
+            "interval-max" => {
+                input.random_interval_max_minutes = parse_minutes(value, "Interval maximum")?
+            }
+            "daily-cap" => input.random_daily_cap = parse_minutes(value, "Daily cap")?,
+            "cooldown" => input.random_cooldown_minutes = parse_minutes(value, "Cooldown")?,
+            _ => {
+                return Err(
+                    "Unknown setting. Use work-minutes, break-minutes, snooze-minutes, random-enabled, active-start, active-end, interval-min, interval-max, daily-cap, or cooldown."
+                        .into(),
+                );
+            }
+        }
+        Self::from_input(input)
+    }
+
     pub fn from_input(input: SettingsInput) -> Result<Self, String> {
         let work_minutes = validate_interval(input.work_minutes, "Work")?;
         let break_minutes = validate_interval(input.break_minutes, "Break")?;
@@ -175,6 +217,21 @@ impl Settings {
             crate::pomodoro::IntervalPhase::Work => self.work_minutes,
             crate::pomodoro::IntervalPhase::Break => self.break_minutes,
         }
+    }
+}
+
+fn parse_minutes(value: &str, label: &str) -> Result<u32, String> {
+    value
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| format!("{label} must be a whole number."))
+}
+
+fn parse_bool(value: &str) -> Result<bool, String> {
+    match value.trim() {
+        "true" | "on" | "1" => Ok(true),
+        "false" | "off" | "0" => Ok(false),
+        _ => Err("random-enabled must be true or false.".into()),
     }
 }
 
@@ -292,5 +349,23 @@ mod tests {
         assert!(settings.random_enabled);
         assert_eq!(settings.random_interval_min_minutes, 25);
         assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn one_field_keeps_the_rest() {
+        let settings = Settings::default()
+            .with_field("work-minutes", "50")
+            .unwrap();
+        assert_eq!(settings.work_minutes, 50);
+        assert_eq!(settings.break_minutes, 5);
+        assert!(Settings::default()
+            .with_field("random-enabled", "no")
+            .is_err());
+        assert!(
+            !Settings::default()
+                .with_field("random-enabled", "false")
+                .unwrap()
+                .random_enabled
+        );
     }
 }
