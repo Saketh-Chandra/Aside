@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use super::validate::{
     Diagnostic, CODE_INVALID_VISIT, CODE_MANIFEST_INVALID_JSON, PACKAGE_FORMAT_LISTS,
-    PACKAGE_FORMAT_PLAYS,
+    PACKAGE_FORMAT_PLAYS, PACKAGE_FORMAT_REMINDERS,
 };
 
 pub const AUTHORED_MODEL: &str = "character.glb";
@@ -78,7 +78,15 @@ pub fn write_authored_package(
     let defaults = request.talk_plays == 1
         && request.idle_plays.is_none()
         && (request.visit != "walk-on" || request.entrance_plays == 1);
-    let (format, dialogue) = if defaults {
+    let reminder_lines = installed_dialogue
+        .as_ref()
+        .is_some_and(dialogue_has_reminder_keys);
+    let (format, dialogue) = if reminder_lines || installed_format == PACKAGE_FORMAT_REMINDERS {
+        (
+            PACKAGE_FORMAT_REMINDERS,
+            installed_dialogue.as_ref().map(dialogue_as_lists),
+        )
+    } else if defaults {
         let format = if installed_dialogue.is_some() && installed_format != 1 {
             PACKAGE_FORMAT_LISTS
         } else {
@@ -102,7 +110,7 @@ pub fn write_authored_package(
         "visit": [request.visit],
         "animations": animations,
     });
-    if format == PACKAGE_FORMAT_PLAYS {
+    if format == PACKAGE_FORMAT_PLAYS || format == PACKAGE_FORMAT_REMINDERS {
         let mut plays = json!({ "talk": request.talk_plays });
         if request.visit == "walk-on" {
             plays["walk"] = json!(request.entrance_plays);
@@ -168,6 +176,10 @@ fn require_play_count(count: u32, field: &str) -> Result<(), Vec<Diagnostic>> {
         "A Play count is a whole number of at least 1. Zero is not a count.",
     )
     .with_field(field)])
+}
+
+fn dialogue_has_reminder_keys(dialogue: &Value) -> bool {
+    dialogue.get("water").is_some() || dialogue.get("takeBreak").is_some()
 }
 
 fn dialogue_as_lists(dialogue: &Value) -> Value {
@@ -359,6 +371,49 @@ mod tests {
         assert!(manifest.get("plays").is_none());
         assert_eq!(manifest["dialogue"]["aside"][1], "Still the stone.");
         validate_package(&dir, &ValidationContext::default()).expect("defaults return to format 2");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn water_or_take_break_lines_write_format_4() {
+        let dir = std::env::temp_dir().join(format!(
+            "aside-author-reminders-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let installed = json!({
+            "format": 3,
+            "dialogue": {
+                "aside": ["Still here."],
+                "water": ["There's water if you want it."]
+            },
+            "plays": { "talk": 1 }
+        });
+        write_authored_package(
+            &dir,
+            &AuthorRequest {
+                display_name: "Little Pebble",
+                package_id: "little-pebble",
+                visit: "in-place",
+                idle: "Idle",
+                talk: "Idle",
+                entrance: None,
+                talk_plays: 1,
+                entrance_plays: 1,
+                idle_plays: None,
+                glb: &idle_glb(),
+                installed_manifest: Some(&installed),
+            },
+        )
+        .unwrap();
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["format"], 4);
+        assert_eq!(manifest["plays"]["talk"], 1);
+        assert_eq!(manifest["dialogue"]["water"][0], "There's water if you want it.");
+        validate_package(&dir, &ValidationContext::default()).expect("format 4 keeps water lines");
         let _ = fs::remove_dir_all(dir);
     }
 }

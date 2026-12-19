@@ -127,6 +127,11 @@ const GROUPS: &[Group] = &[
                 args: "list|add",
                 about: "List or add Line catalog sentences",
             },
+            Entry {
+                verb: "recent-visits",
+                args: "",
+                about: "List Recent visits from the last seven days",
+            },
         ],
     },
     Group {
@@ -178,6 +183,11 @@ const SETTING_KEYS: Options = &[
     ("interval-max", "Longest gap between random visits, in minutes"),
     ("daily-cap", "Most random visits in one day"),
     ("cooldown", "Silence after a random visit is sent away, in minutes"),
+    ("water-enabled", "true or false"),
+    ("water-minutes", "Minutes between water Reminders"),
+    ("break-enabled", "true or false"),
+    ("break-active-minutes", "Active minutes before a take-a-break Reminder"),
+    ("away-minutes", "Minutes without input before Away"),
 ];
 
 const PAGES: &[Page] = &[
@@ -340,6 +350,8 @@ const PAGES: &[Page] = &[
                     ("workComplete", "A finished Work interval"),
                     ("breakComplete", "A finished Break"),
                     ("aside", "A random visit"),
+                    ("water", "A water Reminder"),
+                    ("takeBreak", "A take-a-break Reminder"),
                 ],
             ),
             (
@@ -351,6 +363,13 @@ const PAGES: &[Page] = &[
             "Add a sentence for a finished Break",
             &["aside catalog add breakComplete Back to it, then."],
         )],
+    },
+    Page {
+        verb: "recent-visits",
+        usage: &["aside recent-visits"],
+        about: "List Recent visits from the last seven days, newest first: time, Trigger, Visit outcome, and reason.",
+        sections: &[],
+        examples: &[("Read Recent visits", &["aside recent-visits --json"])],
     },
     Page {
         verb: "diagnostic-log",

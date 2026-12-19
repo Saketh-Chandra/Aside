@@ -16,6 +16,8 @@ export const SCENE_DIALOGUE = {
   workComplete: LINE_CATALOG.workComplete.lines[0],
   breakComplete: LINE_CATALOG.breakComplete.lines[0],
   aside: LINE_CATALOG.aside.lines[0],
+  water: LINE_CATALOG.water.lines[0],
+  takeBreak: LINE_CATALOG.takeBreak.lines[0],
 } as const satisfies Record<SceneDialogueKey, string>;
 
 export type LineChoice = {
@@ -35,6 +37,12 @@ export function dialogueKeyFor(trigger: string): SceneDialogueKey {
   }
   if (trigger === "random.appearance") {
     return "aside";
+  }
+  if (trigger === "reminder.water") {
+    return "water";
+  }
+  if (trigger === "reminder.take_break") {
+    return "takeBreak";
   }
   return "testAppearance";
 }

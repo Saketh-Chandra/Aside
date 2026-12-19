@@ -156,6 +156,19 @@ export function openPackageFormatDocs() {
   return invoke("open_package_format_docs");
 }
 
+const recentVisitSchema = z.object({
+  atUtcMs: z.number().int(),
+  trigger: z.string().min(1),
+  outcome: z.enum(["presented", "missed", "dropped", "merged", "silenced", "replaced"]),
+  reason: z.string(),
+});
+
+export type RecentVisit = z.infer<typeof recentVisitSchema>;
+
+export async function loadRecentVisits(): Promise<RecentVisit[]> {
+  return z.array(recentVisitSchema).parse(await invoke("get_recent_visits"));
+}
+
 export function exportDiagnosticLog(): Promise<string> {
   return invoke("export_diagnostic_log");
 }

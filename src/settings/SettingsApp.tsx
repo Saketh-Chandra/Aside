@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "@/components/ui/button";
-import { loadSettings, loadTimerSnapshot, loadCharacterInventory, reportSettingsReady, saveSettings, exportDiagnosticLog, openAlphaNotes } from "./ipc";
+import {
+  loadSettings,
+  loadTimerSnapshot,
+  loadCharacterInventory,
+  loadRecentVisits,
+  reportSettingsReady,
+  saveSettings,
+  exportDiagnosticLog,
+  openAlphaNotes,
+  type RecentVisit,
+} from "./ipc";
 import { CharactersSection } from "./CharactersSection";
 import { LineCatalogSection } from "./LineCatalogSection";
 import { timerSnapshotSchema, type TimerSnapshot } from "./schema";
 import { characterInventorySchema, type CharacterInventory } from "./characters";
 import { messageOf } from "./errors";
+
+type Page = "settings" | "reminders" | "visits";
 
 type FormState = {
   workMinutes: string;
@@ -19,6 +31,11 @@ type FormState = {
   randomIntervalMax: string;
   randomDailyCap: string;
   randomCooldown: string;
+  waterEnabled: boolean;
+  waterMinutes: string;
+  breakEnabled: boolean;
+  breakActiveMinutes: string;
+  awayMinutes: string;
 };
 
 const emptyForm: FormState = {
@@ -32,13 +49,38 @@ const emptyForm: FormState = {
   randomIntervalMax: "55",
   randomDailyCap: "6",
   randomCooldown: "20",
+  waterEnabled: true,
+  waterMinutes: "60",
+  breakEnabled: true,
+  breakActiveMinutes: "50",
+  awayMinutes: "5",
+};
+
+const TRIGGER_KIND: Record<string, string> = {
+  "tray.test": "Make an appearance",
+  "pomodoro.work_completed": "Work completed",
+  "pomodoro.break_completed": "Break completed",
+  "random.appearance": "Random schedule",
+  "reminder.water": "Water",
+  "reminder.take_break": "Take-a-break",
+};
+
+const OUTCOME_LABEL: Record<RecentVisit["outcome"], string> = {
+  presented: "Presented",
+  missed: "Missed",
+  dropped: "Dropped",
+  merged: "Merged",
+  silenced: "Silenced",
+  replaced: "Replaced",
 };
 
 export function SettingsApp() {
+  const [page, setPage] = useState<Page>("settings");
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saved, setSaved] = useState<FormState>(emptyForm);
   const [snapshot, setSnapshot] = useState<TimerSnapshot | null>(null);
   const [inventory, setInventory] = useState<CharacterInventory | null>(null);
+  const [visits, setVisits] = useState<RecentVisit[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -122,6 +164,15 @@ export function SettingsApp() {
     };
   }, []);
 
+  useEffect(() => {
+    if (page !== "visits") {
+      return;
+    }
+    void loadRecentVisits()
+      .then(setVisits)
+      .catch((loadError) => setError(messageOf(loadError)));
+  }, [page]);
+
   async function onSave() {
     setSaving(true);
     setError(null);
@@ -138,6 +189,11 @@ export function SettingsApp() {
         randomIntervalMaxMinutes: parseInteger(form.randomIntervalMax, "Interval maximum"),
         randomDailyCap: parseInteger(form.randomDailyCap, "Daily cap"),
         randomCooldownMinutes: parseInteger(form.randomCooldown, "Send away cooldown"),
+        waterEnabled: form.waterEnabled,
+        waterMinutes: parseInteger(form.waterMinutes, "Water"),
+        breakEnabled: form.breakEnabled,
+        breakActiveMinutes: parseInteger(form.breakActiveMinutes, "Take-a-break"),
+        awayMinutes: parseInteger(form.awayMinutes, "Away"),
       });
       const next = formFromSettings(settings);
       setForm(next);
@@ -171,131 +227,259 @@ export function SettingsApp() {
   }
 
   return (
-    <main className="flex h-full flex-col bg-background text-foreground">
-      <div className="min-h-0 flex-1 space-y-5 overflow-auto px-6 pt-6 pb-4">
-        <header className="space-y-1">
-          <p className="text-xs tracking-[0.2em] text-muted-foreground uppercase">
-            Aside
-          </p>
-          <h1 className="text-xl font-medium">Settings</h1>
-          <p className="text-sm text-muted-foreground">
-            Timer durations apply to the next Start. Random visits skip Work and never queue.
-          </p>
-        </header>
+    <main className="flex h-full bg-background text-foreground">
+      <nav className="flex w-40 shrink-0 flex-col gap-1 border-r border-border px-3 py-6">
+        <p className="px-2 pb-3 text-xs tracking-[0.2em] text-muted-foreground uppercase">
+          Aside
+        </p>
+        <NavButton current={page} id="settings" onSelect={setPage}>
+          Settings
+        </NavButton>
+        <NavButton current={page} id="reminders" onSelect={setPage}>
+          Reminders
+        </NavButton>
+        <NavButton current={page} id="visits" onSelect={setPage}>
+          Recent visits
+        </NavButton>
+      </nav>
 
-        <CharactersSection
-          inventory={inventory}
-          onInventory={setInventory}
-          onNotice={setNotice}
-          onError={setError}
-        />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 space-y-5 overflow-auto px-6 pt-6 pb-4">
+          {page === "settings" ? (
+            <>
+              <header className="space-y-1">
+                <h1 className="text-xl font-medium">Settings</h1>
+                <p className="text-sm text-muted-foreground">
+                  Timer durations apply to the next Start. Random visits skip Work and never queue.
+                </p>
+              </header>
 
-        <LineCatalogSection onError={setError} onNotice={setNotice} />
+              <CharactersSection
+                inventory={inventory}
+                onInventory={setInventory}
+                onNotice={setNotice}
+                onError={setError}
+              />
 
-        <section className="space-y-4">
-          <Field
-            label="Work (minutes)"
-            value={form.workMinutes}
-            min={1}
-            max={180}
-            onChange={(workMinutes) => setForm((current) => ({ ...current, workMinutes }))}
-          />
-          <Field
-            label="Break (minutes)"
-            value={form.breakMinutes}
-            min={1}
-            max={180}
-            onChange={(breakMinutes) => setForm((current) => ({ ...current, breakMinutes }))}
-          />
-          <Field
-            label="Snooze appearances (minutes)"
-            value={form.snoozeMinutes}
-            min={5}
-            max={480}
-            onChange={(snoozeMinutes) => setForm((current) => ({ ...current, snoozeMinutes }))}
-          />
-        </section>
+              <LineCatalogSection onError={setError} onNotice={setNotice} />
 
-        <section className="space-y-4">
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={form.randomEnabled}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, randomEnabled: event.target.checked }))
-              }
-            />
-            Random appearances
-          </label>
-          <TimeField
-            label="Active hours start"
-            value={form.randomActiveStart}
-            onChange={(randomActiveStart) =>
-              setForm((current) => ({ ...current, randomActiveStart }))
-            }
-          />
-          <TimeField
-            label="Active hours end"
-            value={form.randomActiveEnd}
-            onChange={(randomActiveEnd) =>
-              setForm((current) => ({ ...current, randomActiveEnd }))
-            }
-          />
-          <Field
-            label="Interval minimum (minutes)"
-            value={form.randomIntervalMin}
-            min={1}
-            max={180}
-            onChange={(randomIntervalMin) =>
-              setForm((current) => ({ ...current, randomIntervalMin }))
-            }
-          />
-          <Field
-            label="Interval maximum (minutes)"
-            value={form.randomIntervalMax}
-            min={1}
-            max={180}
-            onChange={(randomIntervalMax) =>
-              setForm((current) => ({ ...current, randomIntervalMax }))
-            }
-          />
-          <Field
-            label="Daily cap"
-            value={form.randomDailyCap}
-            min={1}
-            max={24}
-            onChange={(randomDailyCap) => setForm((current) => ({ ...current, randomDailyCap }))}
-          />
-          <Field
-            label="Send away cooldown (minutes)"
-            value={form.randomCooldown}
-            min={1}
-            max={480}
-            onChange={(randomCooldown) => setForm((current) => ({ ...current, randomCooldown }))}
-          />
-        </section>
+              <section className="space-y-4">
+                <Field
+                  label="Work (minutes)"
+                  value={form.workMinutes}
+                  min={1}
+                  max={180}
+                  onChange={(workMinutes) => setForm((current) => ({ ...current, workMinutes }))}
+                />
+                <Field
+                  label="Break (minutes)"
+                  value={form.breakMinutes}
+                  min={1}
+                  max={180}
+                  onChange={(breakMinutes) => setForm((current) => ({ ...current, breakMinutes }))}
+                />
+                <Field
+                  label="Snooze appearances (minutes)"
+                  value={form.snoozeMinutes}
+                  min={5}
+                  max={480}
+                  onChange={(snoozeMinutes) => setForm((current) => ({ ...current, snoozeMinutes }))}
+                />
+              </section>
 
-        {snapshot ? <StatusCard snapshot={snapshot} /> : null}
+              <section className="space-y-4">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.randomEnabled}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, randomEnabled: event.target.checked }))
+                    }
+                  />
+                  Random appearances
+                </label>
+                <TimeField
+                  label="Active hours start"
+                  value={form.randomActiveStart}
+                  onChange={(randomActiveStart) =>
+                    setForm((current) => ({ ...current, randomActiveStart }))
+                  }
+                />
+                <TimeField
+                  label="Active hours end"
+                  value={form.randomActiveEnd}
+                  onChange={(randomActiveEnd) =>
+                    setForm((current) => ({ ...current, randomActiveEnd }))
+                  }
+                />
+                <Field
+                  label="Interval minimum (minutes)"
+                  value={form.randomIntervalMin}
+                  min={1}
+                  max={180}
+                  onChange={(randomIntervalMin) =>
+                    setForm((current) => ({ ...current, randomIntervalMin }))
+                  }
+                />
+                <Field
+                  label="Interval maximum (minutes)"
+                  value={form.randomIntervalMax}
+                  min={1}
+                  max={180}
+                  onChange={(randomIntervalMax) =>
+                    setForm((current) => ({ ...current, randomIntervalMax }))
+                  }
+                />
+                <Field
+                  label="Daily cap"
+                  value={form.randomDailyCap}
+                  min={1}
+                  max={24}
+                  onChange={(randomDailyCap) => setForm((current) => ({ ...current, randomDailyCap }))}
+                />
+                <Field
+                  label="Send away cooldown (minutes)"
+                  value={form.randomCooldown}
+                  min={1}
+                  max={480}
+                  onChange={(randomCooldown) => setForm((current) => ({ ...current, randomCooldown }))}
+                />
+              </section>
 
-        <section className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void onExportLog()}>
-            Export diagnostic log
-          </Button>
-          <Button variant="outline" onClick={() => void onOpenNotes()}>
-            Alpha notes
-          </Button>
-        </section>
+              {snapshot ? <StatusCard snapshot={snapshot} /> : null}
 
-        {error ? <p className="text-sm whitespace-pre-line text-destructive">{error}</p> : null}
-        {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
-      </div>
+              <section className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => void onExportLog()}>
+                  Export diagnostic log
+                </Button>
+                <Button variant="outline" onClick={() => void onOpenNotes()}>
+                  Alpha notes
+                </Button>
+              </section>
+            </>
+          ) : null}
 
-      <div className="flex shrink-0 items-center justify-end border-t border-border px-6 py-3">
-        <Button disabled={saving || !dirty} onClick={() => void onSave()}>
-          {saving ? "Saving" : "Save"}
-        </Button>
+          {page === "reminders" ? (
+            <>
+              <header className="space-y-1">
+                <h1 className="text-xl font-medium">Reminders</h1>
+                <p className="text-sm text-muted-foreground">
+                  Water waits while you are Away, then plays one visit when you are back. Take-a-break treats Away as a break and restarts its count. A long video or a meeting without typing counts as Away.
+                </p>
+              </header>
+              <section className="space-y-4">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.waterEnabled}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, waterEnabled: event.target.checked }))
+                    }
+                  />
+                  Water
+                </label>
+                <Field
+                  label="Water (minutes)"
+                  value={form.waterMinutes}
+                  min={1}
+                  max={180}
+                  onChange={(waterMinutes) => setForm((current) => ({ ...current, waterMinutes }))}
+                />
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.breakEnabled}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, breakEnabled: event.target.checked }))
+                    }
+                  />
+                  Take-a-break
+                </label>
+                <Field
+                  label="Take-a-break active minutes"
+                  value={form.breakActiveMinutes}
+                  min={1}
+                  max={180}
+                  onChange={(breakActiveMinutes) =>
+                    setForm((current) => ({ ...current, breakActiveMinutes }))
+                  }
+                />
+                <Field
+                  label="Away (minutes)"
+                  value={form.awayMinutes}
+                  min={1}
+                  max={180}
+                  onChange={(awayMinutes) => setForm((current) => ({ ...current, awayMinutes }))}
+                />
+              </section>
+            </>
+          ) : null}
+
+          {page === "visits" ? (
+            <>
+              <header className="space-y-1">
+                <h1 className="text-xl font-medium">Recent visits</h1>
+                <p className="text-sm text-muted-foreground">
+                  The last seven days of Triggers and their Visit outcomes, kept on this computer.
+                </p>
+              </header>
+              {visits.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No Recent visits yet.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {visits.map((visit) => (
+                    <li
+                      key={`${visit.atUtcMs}-${visit.trigger}-${visit.outcome}`}
+                      className="rounded-2xl border border-border bg-card px-4 py-3 text-sm"
+                    >
+                      <p>
+                        {formatVisitTime(visit.atUtcMs)} · {TRIGGER_KIND[visit.trigger] ?? visit.trigger}
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        {OUTCOME_LABEL[visit.outcome]} · {visit.reason}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : null}
+
+          {error ? <p className="text-sm whitespace-pre-line text-destructive">{error}</p> : null}
+          {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
+        </div>
+
+        {page !== "visits" ? (
+          <div className="flex shrink-0 items-center justify-end border-t border-border px-6 py-3">
+            <Button disabled={saving || !dirty} onClick={() => void onSave()}>
+              {saving ? "Saving" : "Save"}
+            </Button>
+          </div>
+        ) : null}
       </div>
     </main>
+  );
+}
+
+function NavButton({
+  current,
+  id,
+  onSelect,
+  children,
+}: {
+  current: Page;
+  id: Page;
+  onSelect: (page: Page) => void;
+  children: string;
+}) {
+  return (
+    <Button
+      variant={current === id ? "secondary" : "ghost"}
+      className="justify-start"
+      onClick={() => onSelect(id)}
+    >
+      {children}
+    </Button>
   );
 }
 
@@ -388,6 +572,11 @@ function formFromSettings(settings: {
   randomIntervalMaxMinutes: number;
   randomDailyCap: number;
   randomCooldownMinutes: number;
+  waterEnabled: boolean;
+  waterMinutes: number;
+  breakEnabled: boolean;
+  breakActiveMinutes: number;
+  awayMinutes: number;
 }): FormState {
   return {
     workMinutes: String(settings.workMinutes),
@@ -400,6 +589,11 @@ function formFromSettings(settings: {
     randomIntervalMax: String(settings.randomIntervalMaxMinutes),
     randomDailyCap: String(settings.randomDailyCap),
     randomCooldown: String(settings.randomCooldownMinutes),
+    waterEnabled: settings.waterEnabled,
+    waterMinutes: String(settings.waterMinutes),
+    breakEnabled: settings.breakEnabled,
+    breakActiveMinutes: String(settings.breakActiveMinutes),
+    awayMinutes: String(settings.awayMinutes),
   };
 }
 
@@ -430,3 +624,6 @@ function parseInteger(value: string, label: string) {
   return parsed;
 }
 
+function formatVisitTime(atUtcMs: number) {
+  return new Date(atUtcMs).toLocaleString();
+}

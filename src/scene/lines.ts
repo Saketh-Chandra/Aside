@@ -35,6 +35,26 @@ export const LINE_CATALOG: Record<SceneDialogueKey, DialogueLines> = {
   aside: {
     lines: ["Just a little aside.", "A short look, then I'll go."],
   },
+  water: {
+    lines: [
+      "There's water if you want it.",
+      "A glass of water, then I'll go.",
+      "Pause for a sip. I'll wait.",
+      "Water's there when you want it.",
+      "I came by for a drink of water.",
+      "A little water, then back to it.",
+    ],
+  },
+  takeBreak: {
+    lines: [
+      "You've been at this a while. Step away.",
+      "Stand up for a minute. I'll be here.",
+      "That's a long stretch. Take a breath.",
+      "Leave the desk for a moment.",
+      "A short break still counts.",
+      "Walk a little. The work will keep.",
+    ],
+  },
 };
 
 export function dialogueLines(

@@ -25,20 +25,21 @@ With Aside not running, from the installed exe:
 2. `check` the bad folder. Expect exit 1 and `diagnostics`.
 3. `help`. Expect exit 0.
 4. An unknown verb. Expect exit 2.
-5. `random`, `work-complete`, and `break-complete`. A release exe rejects them.
+5. `random`, `work-complete`, and `break-complete`. A release exe rejects them. `reminder.water` and `reminder.take_break` are not visit commands either.
 
 Then launch Aside with the scheduled task so the process is in session 1. From SSH, run the same exe:
 
 6. `pomodoro start`, `pomodoro pause`, `pomodoro reset`. Read `timer-state.json` after each. Start must leave the timer running. Pause must freeze it. Reset must return it to ready Work.
-7. `settings`, then `settings set work-minutes 1`, then set it back to 25. Read `settings.json`.
+7. `settings`, then `settings set work-minutes 1`, then set it back to 25. Read `settings.json`. Then `settings set water-minutes 1` and `settings set away-minutes 1`, and set them back to 60 and 5.
 8. `snooze`, then `appearance`. Expect `visit` `blocked` and `reason` `snooze`. Then `resume-appearances`.
 9. `appearance` while a visit is allowed. Expect `visit` `appeared` or `missed`. Quote the new diagnostic-log line. Take one session-1 screenshot only when the visit is claimed to have appeared.
 10. `send-away` during a visit, and again when nothing is on the Stage.
 11. `import` the bad folder, then `import` Pebble. The bad import stays failed. Pebble becomes the selected Character. Do not import scout, fox, or spider-man.
 12. `catalog add aside` with one sentence, then `catalog list`.
-13. `diagnostic-log`. Expect a path and a new export line.
-14. `skill install cursor`. Expect the skill file under the VM user's `.cursor\skills\aside\SKILL.md`.
-15. `quit`. One `aside.exe` is gone. A second launch with no arguments exits and does not create a second tray.
+13. `recent-visits`. Expect exit 0 and JSON with `visits`. After the snoozed `appearance`, a Dropped row for that visit is enough.
+14. `diagnostic-log`. Expect a path and a new export line.
+15. `skill install cursor`. Expect the skill file under the VM user's `.cursor\skills\aside\SKILL.md`.
+16. `quit`. One `aside.exe` is gone. A second launch with no arguments exits and does not create a second tray.
 
 Also run one command that needs Aside while it is closed, and record the session id of the process that starts. If that process is not session 1, say so. Quit it, launch with the scheduled task, and continue. Do not call that SSH-session process a visit result.
 

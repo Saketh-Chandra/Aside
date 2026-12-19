@@ -1,3 +1,4 @@
+mod activity;
 mod appearance;
 mod catalog;
 mod character;
@@ -11,8 +12,10 @@ mod overlay;
 mod persist;
 mod pomodoro;
 mod random;
+mod reminder;
 mod settings;
 mod tray;
+mod visits;
 
 use std::{
     path::PathBuf,
@@ -28,11 +31,17 @@ use appearance::{
 };
 use chrono::{DateTime, FixedOffset, Utc};
 use persist::{
-    character_state_path, random_state_path, settings_path, timer_state_path, write_json,
+    character_state_path, random_state_path, reminder_state_path, settings_path, timer_state_path,
+    write_json,
 };
-use pomodoro::{Pomodoro, TimerSnapshot, TimerState, TimerStatus};
+use pomodoro::{CompletionKind, Pomodoro, TickOutcome, TimerSnapshot, TimerState, TimerStatus};
 use rand::Rng;
 use random::{local_offset, Constraints, RandomSchedule, RandomState, RandomTick, TRIGGER_RANDOM};
+use reminder::{
+    is_away, reminder_needs_persist, ReminderSchedule, ReminderSettings, ReminderState,
+    ReminderTick, TickInput,
+};
+use visits::VisitOutcome;
 use serde::Serialize;
 use settings::{Settings, SettingsInput};
 use tauri::{
@@ -59,6 +68,8 @@ pub(crate) struct Runtime {
     appearance: Mutex<AppearanceSession>,
     pomodoro: Mutex<Pomodoro>,
     random: Mutex<RandomSchedule>,
+    reminder: Mutex<ReminderSchedule>,
+    reminder_saved: Mutex<ReminderState>,
     settings: Mutex<Settings>,
     data_dir: PathBuf,
     tray: Mutex<Option<TrayHandles>>,
@@ -156,6 +167,29 @@ fn persist_random(runtime: &Runtime, state: &RandomState) {
     if let Err(error) = write_json(&random_state_path(&runtime.data_dir), state) {
         eprintln!("failed to persist random state: {error}");
     }
+}
+
+fn persist_reminder(runtime: &Runtime, state: &ReminderState) {
+    if let Err(error) = write_json(&reminder_state_path(&runtime.data_dir), state) {
+        eprintln!("failed to persist reminder state: {error}");
+        return;
+    }
+    *lock(&runtime.reminder_saved) = state.clone();
+}
+
+pub(crate) fn record_dropped_for_snooze(app: &AppHandle, trigger: &str) {
+    record_visit(app, trigger, VisitOutcome::Dropped, "Snooze was on.");
+}
+
+fn record_visit(app: &AppHandle, trigger: &str, outcome: VisitOutcome, reason: &str) {
+    let Some(runtime) = app.try_state::<Runtime>() else {
+        return;
+    };
+    visits::record(&runtime.data_dir, trigger, outcome, reason);
+}
+
+fn reminder_settings(settings: &Settings) -> ReminderSettings {
+    settings.reminder_settings()
 }
 
 pub(crate) fn timer_snapshot(app: &AppHandle) -> TimerSnapshot {
@@ -389,6 +423,12 @@ fn apply_budget(app: &AppHandle, check: BudgetCheck) {
         let runtime = app.state::<Runtime>();
         diag::append(&runtime.data_dir, &first_frame_message(trigger, *elapsed));
         drop(runtime);
+        record_visit(
+            app,
+            trigger,
+            VisitOutcome::Presented,
+            "The Character reached the Stage.",
+        );
         report_visit(app, VisitReport::Appeared);
     }
     if check.counts_random_presentation() {
@@ -405,6 +445,12 @@ fn apply_budget(app: &AppHandle, check: BudgetCheck) {
 
 fn record_miss(app: &AppHandle, trigger: &str) {
     report_visit(app, VisitReport::Missed);
+    record_visit(
+        app,
+        trigger,
+        VisitOutcome::Missed,
+        "The Character was not on the Stage in time.",
+    );
     let runtime = app.state::<Runtime>();
     diag::append(&runtime.data_dir, &missed_appearance_message(trigger));
     drop(runtime);
@@ -473,11 +519,24 @@ fn start_cancel_watchdog(app: AppHandle, appearance_id: String) {
         let Some(runtime) = app.try_state::<Runtime>() else {
             return;
         };
+        let unfinished = {
+            let appearance = lock(&runtime.appearance);
+            if appearance.appearance_id() == Some(appearance_id.as_str())
+                && !appearance.has_first_frame()
+            {
+                appearance.active_trigger().map(str::to_string)
+            } else {
+                None
+            }
+        };
         let should_hide = lock(&runtime.appearance).force_idle_if_cancelling(&appearance_id);
         drop(runtime);
 
         if should_hide {
             eprintln!("appearance {appearance_id} cancel watchdog released the overlay");
+            if let Some(trigger) = unfinished {
+                record_unpresented_visit(&app, &trigger, TerminalOutcome::Cancelled);
+            }
             release_overlay(&app);
             character::apply_pending_package_ops(&app);
             try_dispatch(&app);
@@ -491,14 +550,35 @@ fn apply_terminal_report(
     outcome: TerminalOutcome,
 ) -> Result<(), String> {
     let runtime = app.state::<Runtime>();
+    let unfinished = {
+        let appearance = lock(&runtime.appearance);
+        if appearance.appearance_id() == Some(appearance_id.as_str()) && !appearance.has_first_frame()
+        {
+            appearance.active_trigger().map(str::to_string)
+        } else {
+            None
+        }
+    };
     let effect = lock(&runtime.appearance).report(&appearance_id, outcome);
     drop(runtime);
     if effect == TerminalEffect::ReturnedToIdle {
+        if let Some(trigger) = unfinished {
+            record_unpresented_visit(app, &trigger, outcome);
+        }
         release_overlay(app);
         character::apply_pending_package_ops(app);
         try_dispatch(app);
     }
     Ok(())
+}
+
+fn record_unpresented_visit(app: &AppHandle, trigger: &str, outcome: TerminalOutcome) {
+    let reason = match outcome {
+        TerminalOutcome::Cancelled => "The visit ended before the Character reached the Stage.",
+        TerminalOutcome::Failed => "The visit failed before the Character reached the Stage.",
+        TerminalOutcome::Completed => "The Character was not on the Stage in time.",
+    };
+    record_visit(app, trigger, VisitOutcome::Missed, reason);
 }
 
 pub(crate) fn on_start_pause(app: &AppHandle) {
@@ -548,9 +628,18 @@ pub(crate) fn on_snooze_toggle(app: &AppHandle) {
 
 pub(crate) fn snooze_appearances(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
+    let pending = lock(&runtime.pomodoro)
+        .state()
+        .pending
+        .as_ref()
+        .map(|pending| pending.kind.trigger());
     let minutes = lock(&runtime.settings).snooze_minutes;
     lock(&runtime.pomodoro).snooze(minutes, SystemTime::now());
     persist_and_refresh(app);
+    drop(runtime);
+    if let Some(trigger) = pending {
+        record_visit(app, trigger, VisitOutcome::Dropped, "Snooze was on.");
+    }
     reconcile_lead(app);
 }
 
@@ -606,11 +695,12 @@ fn due_if_frame_budget_remains(
 fn tick_random(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
     let settings = lock(&runtime.settings).clone();
+    let reminder_preparing = lock(&runtime.reminder).state().held_awaiting_surface;
     let (appearance_busy, work_running, snoozed) = {
         let appearance = lock(&runtime.appearance);
         let pomodoro = lock(&runtime.pomodoro);
         (
-            !appearance.is_idle(),
+            !appearance.is_idle() || reminder_preparing,
             pomodoro.is_running_work(),
             pomodoro.snapshot(Instant::now(), SystemTime::now()).snoozed,
         )
@@ -618,6 +708,9 @@ fn tick_random(app: &AppHandle) {
     let now = Utc::now();
     let offset = local_offset();
     let before = lock(&runtime.random).state().clone();
+    let due = before
+        .next_deadline_utc_ms
+        .is_some_and(|deadline| now.timestamp_millis() >= deadline);
     let outcome = lock(&runtime.random).tick(
         &settings,
         now,
@@ -628,6 +721,10 @@ fn tick_random(app: &AppHandle) {
             snoozed,
         },
     );
+    let consumed = before.next_deadline_utc_ms != lock(&runtime.random).state().next_deadline_utc_ms;
+    if due && outcome != RandomTick::Present && consumed && snoozed {
+        record_visit(app, TRIGGER_RANDOM, VisitOutcome::Dropped, "Snooze was on.");
+    }
     if outcome == RandomTick::Present {
         let due_ms = app
             .try_state::<Runtime>()
@@ -667,8 +764,72 @@ fn tick(app: &AppHandle) {
     if !matches!(outcome, pomodoro::TickOutcome::None) || has_pending {
         try_dispatch(app);
     }
+    if let TickOutcome::Completed(kind) = outcome {
+        let snoozed = app.try_state::<Runtime>().is_some_and(|runtime| {
+            lock(&runtime.pomodoro)
+                .snapshot(Instant::now(), SystemTime::now())
+                .snoozed
+        });
+        let pending = app
+            .try_state::<Runtime>()
+            .is_some_and(|runtime| lock(&runtime.pomodoro).state().pending.is_some());
+        if snoozed && !pending {
+            record_visit(app, kind.trigger(), VisitOutcome::Dropped, "Snooze was on.");
+        }
+    }
+    tick_reminders(app, outcome);
     tick_random(app);
     reconcile_lead(app);
+}
+
+fn tick_reminders(app: &AppHandle, pomodoro_outcome: TickOutcome) {
+    let runtime = app.state::<Runtime>();
+    let settings = reminder_settings(&lock(&runtime.settings));
+    let (visit_on_stage, work_running, snoozed, pomodoro_waiting) = {
+        let appearance = lock(&runtime.appearance);
+        let pomodoro = lock(&runtime.pomodoro);
+        (
+            !appearance.is_idle(),
+            pomodoro.is_running_work(),
+            pomodoro.snapshot(Instant::now(), SystemTime::now()).snoozed,
+            pomodoro.state().pending.is_some(),
+        )
+    };
+    let break_completed = matches!(
+        pomodoro_outcome,
+        TickOutcome::Completed(CompletionKind::BreakCompleted)
+    );
+    let now = Utc::now();
+    let since_last_input = activity::time_since_last_input();
+    let result = lock(&runtime.reminder).tick(TickInput {
+        now,
+        since_last_input,
+        work_running,
+        break_completed,
+        snoozed,
+        visit_on_stage,
+        pomodoro_waiting,
+        settings,
+    });
+    let current = lock(&runtime.reminder).state().clone();
+    if reminder_needs_persist(&lock(&runtime.reminder_saved), &current) {
+        persist_reminder(&runtime, &current);
+    }
+    for record in &result.records {
+        visits::record(
+            &runtime.data_dir,
+            record.trigger,
+            record.outcome,
+            record.reason,
+        );
+    }
+    drop(runtime);
+    match result.action {
+        ReminderTick::None | ReminderTick::PrepareHeld => {}
+        ReminderTick::Play { trigger } => {
+            let _ = start_appearance_at(app, trigger, false, Instant::now(), None);
+        }
+    }
 }
 
 fn reconcile_lead(app: &AppHandle) {
@@ -697,7 +858,25 @@ fn reconcile_lead(app: &AppHandle) {
         work_running,
         snoozed,
     );
-    let action = lock(&runtime.appearance).consider_lead(running, snoozed, remaining, random_hold);
+    let reminder_hold = {
+        let reminder_settings = reminder_settings(&settings);
+        let since_last_input = activity::time_since_last_input();
+        let away = is_away(since_last_input, reminder_settings.away_minutes);
+        lock(&runtime.reminder).wants_surface_lead(
+            &reminder_settings,
+            Utc::now(),
+            chrono::Duration::milliseconds(SURFACE_LEAD.as_millis() as i64),
+            snoozed,
+            away,
+            work_running,
+        )
+    };
+    let action = lock(&runtime.appearance).consider_lead(
+        running,
+        snoozed,
+        remaining,
+        random_hold || reminder_hold,
+    );
     drop(runtime);
     match action {
         LeadAction::Prepare => prepare_overlay(app),
@@ -736,7 +915,7 @@ fn spawn_ticker(app: AppHandle) {
 fn create_settings_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("Aside settings")
-        .inner_size(500.0, 760.0)
+        .inner_size(720.0, 760.0)
         .resizable(false)
         .maximizable(false)
         .visible(false)
@@ -793,6 +972,11 @@ fn load_random(data_dir: &std::path::Path, settings: &Settings) -> RandomSchedul
     let mut schedule = RandomSchedule::from_saved(state);
     schedule.ensure_scheduled(settings, Utc::now(), local_offset());
     schedule
+}
+
+fn load_reminder(data_dir: &std::path::Path) -> ReminderSchedule {
+    let state = persist::read_json(&reminder_state_path(data_dir)).unwrap_or_default();
+    ReminderSchedule::from_saved(state)
 }
 
 #[tauri::command]
@@ -900,12 +1084,15 @@ pub fn run() {
             let settings = load_settings(&data_dir);
             let pomodoro = load_pomodoro(&data_dir);
             let random = load_random(&data_dir, &settings);
+            let reminder = load_reminder(&data_dir);
             let character_state = character::load_state(&character_state_path(&data_dir));
 
             app.manage(Runtime {
                 appearance: Mutex::new(AppearanceSession::new()),
                 pomodoro: Mutex::new(pomodoro),
                 random: Mutex::new(random),
+                reminder: Mutex::new(reminder),
+                reminder_saved: Mutex::new(ReminderState::default()),
                 settings: Mutex::new(settings),
                 data_dir: data_dir.clone(),
                 tray: Mutex::new(None),
@@ -922,6 +1109,8 @@ pub fn run() {
             persist_timer(&runtime, lock(&runtime.pomodoro).state());
             persist_settings(&runtime, &lock(&runtime.settings));
             persist_random(&runtime, lock(&runtime.random).state());
+            persist_reminder(&runtime, lock(&runtime.reminder).state());
+            *lock(&runtime.reminder_saved) = lock(&runtime.reminder).state().clone();
             let character_state = lock(&runtime.character_state).clone();
             write_json(&character_state_path(&runtime.data_dir), &character_state)
                 .unwrap_or_else(|error| eprintln!("failed to persist character state: {error}"));
@@ -969,13 +1158,17 @@ pub fn run() {
             catalog::get_line_catalog_additions,
             catalog::add_line_catalog_sentence,
             diag::export_diagnostic_log,
-            diag::open_alpha_notes
+            diag::open_alpha_notes,
+            visits::get_recent_visits
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| match event {
         RunEvent::ExitRequested { api, code, .. } => {
+            if let Some(runtime) = app_handle.try_state::<Runtime>() {
+                persist_reminder(&runtime, lock(&runtime.reminder).state());
+            }
             if code.is_none() {
                 api.prevent_exit();
             }

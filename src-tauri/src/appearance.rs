@@ -18,6 +18,8 @@ fn trigger_label(trigger: &str) -> &'static str {
         "pomodoro.work_completed" => "Work completed",
         "pomodoro.break_completed" => "Break completed",
         "random.appearance" => "a random visit",
+        "reminder.water" => "a water Reminder",
+        "reminder.take_break" => "a take-a-break Reminder",
         _ => "A trigger",
     }
 }
@@ -227,6 +229,10 @@ impl AppearanceSession {
 
     pub fn active_trigger(&self) -> Option<&str> {
         self.trigger.as_deref()
+    }
+
+    pub fn has_first_frame(&self) -> bool {
+        self.frame_seen
     }
 
     pub fn active_character_id(&self) -> Option<&str> {

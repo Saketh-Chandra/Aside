@@ -12,6 +12,8 @@ const KEY_LABEL: Record<SceneDialogueKey, string> = {
   workComplete: "Work completed",
   breakComplete: "Break completed",
   aside: "A random visit",
+  water: "Water",
+  takeBreak: "Take-a-break",
 };
 
 export function LineCatalogSection({

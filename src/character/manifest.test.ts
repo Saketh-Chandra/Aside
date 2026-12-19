@@ -197,6 +197,42 @@ describe("package manifest", () => {
       }),
     ).toThrow(/walk-on/);
   });
+
+  test("format 4 keeps format 3 Play counts and adds water and takeBreak", () => {
+    const reminded = parsePackageManifest({
+      ...walkOn,
+      format: 4,
+      dialogue: {
+        water: ["There's water if you want it."],
+        takeBreak: { lines: ["You've been at this a while. Step away."] },
+      },
+      plays: { talk: 2, walk: 1 },
+    });
+    expect(playCounts(reminded)).toEqual({ talk: 2, entrance: 1 });
+    expect(() =>
+      parsePackageManifest({
+        ...walkOn,
+        format: 3,
+        plays: { talk: 1, walk: 1 },
+        dialogue: { water: ["There's water if you want it."] },
+      }),
+    ).toThrow(/format 4/);
+    expect(() =>
+      parsePackageManifest({
+        ...walkOn,
+        format: 4,
+        plays: { talk: 1, walk: 1 },
+        dialogue: { water: "There's water if you want it." },
+      }),
+    ).toThrow(/list of sentences/);
+    expect(() =>
+      parsePackageManifest({
+        ...walkOn,
+        format: 4,
+        dialogue: { water: ["There's water if you want it."] },
+      }),
+    ).toThrow(/Play counts/);
+  });
 });
 
 describe("resolveClip", () => {

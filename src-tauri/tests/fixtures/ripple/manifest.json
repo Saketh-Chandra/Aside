@@ -1,0 +1,25 @@
+{
+  "format": 4,
+  "id": "ripple",
+  "displayName": "Ripple",
+  "version": "0.1.0",
+  "author": "Aside",
+  "description": "A small stone that comes by for water and a break.",
+  "model": "character.glb",
+  "visit": ["in-place"],
+  "animations": {
+    "idle": "idle",
+    "talk": "idle"
+  },
+  "plays": {
+    "talk": 1
+  },
+  "dialogue": {
+    "testAppearance": ["Ripple. Staying put."],
+    "workComplete": ["Work's done. The stone didn't move."],
+    "breakComplete": ["Break's over. Still here."],
+    "aside": ["A short look. That's the visit."],
+    "water": ["There's water if you want it.", "A glass of water, then I'll go."],
+    "takeBreak": ["You've been at this a while. Step away."]
+  }
+}

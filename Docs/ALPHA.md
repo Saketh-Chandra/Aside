@@ -12,7 +12,7 @@ Aside then sits in the menu bar or system tray. On Windows 11, the tray icon can
 
 ## Privacy
 
-Aside stores settings, the timer, the random schedule, imported Characters, and a diagnostic log on this computer. It does not ask for an account, and it does not upload that data. Import copies a folder you choose into Aside's own data. The folder you picked stays where it was.
+Aside stores settings, the timer, the random schedule, Reminder state, Recent visits, imported Characters, and a diagnostic log on this computer. It reads the time since the last keyboard or mouse input and does not store it. Recent visits keeps seven days on this computer. It does not ask for an account, and it does not upload that data. Import copies a folder you choose into Aside's own data. The folder you picked stays where it was.
 
 ## Licenses
 

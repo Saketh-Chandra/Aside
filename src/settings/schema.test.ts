@@ -16,6 +16,11 @@ describe("settings schema", () => {
         randomIntervalMaxMinutes: 55,
         randomDailyCap: 6,
         randomCooldownMinutes: 20,
+        waterEnabled: true,
+        waterMinutes: 60,
+        breakEnabled: true,
+        breakActiveMinutes: 50,
+        awayMinutes: 5,
       }).randomDailyCap,
     ).toBe(6);
   });
@@ -33,6 +38,11 @@ describe("settings schema", () => {
         randomIntervalMaxMinutes: 55,
         randomDailyCap: 6,
         randomCooldownMinutes: 20,
+        waterEnabled: true,
+        waterMinutes: 60,
+        breakEnabled: true,
+        breakActiveMinutes: 50,
+        awayMinutes: 5,
       }),
     ).toThrow();
   });

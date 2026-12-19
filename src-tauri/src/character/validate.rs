@@ -18,6 +18,7 @@ pub const MAX_PACKAGE_ID_LEN: usize = 64;
 pub const PACKAGE_FORMAT: u32 = 1;
 pub const PACKAGE_FORMAT_LISTS: u32 = 2;
 pub const PACKAGE_FORMAT_PLAYS: u32 = 3;
+pub const PACKAGE_FORMAT_REMINDERS: u32 = 4;
 
 pub const CODE_INVALID_LAYOUT: &str = "invalid_package_layout";
 pub const CODE_UNSUPPORTED_FILE: &str = "unsupported_file_type";
@@ -75,6 +76,14 @@ const PLAY_KEYS: &[&str] = &["talk", "walk", "idle"];
 const ANIMATION_KEYS_WALK_ON: &[&str] = &["idle", "walk", "talk"];
 const ANIMATION_KEYS_IN_PLACE: &[&str] = &["idle", "talk"];
 const DIALOGUE_KEYS: &[&str] = &["testAppearance", "workComplete", "breakComplete", "aside"];
+const DIALOGUE_KEYS_FORMAT_4: &[&str] = &[
+    "testAppearance",
+    "workComplete",
+    "breakComplete",
+    "aside",
+    "water",
+    "takeBreak",
+];
 const PRESENTATION_KEYS: &[&str] = &["rotateZDeg"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +188,10 @@ pub struct Dialogue {
     pub break_complete: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub aside: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub water: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub take_break: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -215,6 +228,8 @@ fn dialogue_is_empty(value: &Dialogue) -> bool {
         && value.work_complete.is_none()
         && value.break_complete.is_none()
         && value.aside.is_none()
+        && value.water.is_none()
+        && value.take_break.is_none()
 }
 
 fn presentation_is_empty(value: &Presentation) -> bool {
@@ -680,7 +695,7 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
             );
             false
         }
-        Some(Value::Number(number)) if matches!(number.as_u64(), Some(1 | 2 | 3)) => {
+        Some(Value::Number(number)) if matches!(number.as_u64(), Some(1 | 2 | 3 | 4)) => {
             format_number = number.as_u64().unwrap_or(1) as u32;
             true
         }
@@ -689,11 +704,11 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
                 Diagnostic::new(
                     CODE_UNSUPPORTED_FORMAT,
                     format!(
-                        "Manifest format {number} is not supported. Aside reads format 1, format 2, and format 3."
+                        "Manifest format {number} is not supported. Aside reads format 1, format 2, format 3, and format 4."
                     ),
                 )
                 .with_field("format")
-                .with_remedy("Use format 1, format 2 when a Dialogue key holds a list, or format 3 when the Package records Play counts."),
+                .with_remedy("Use format 1, format 2 when a Dialogue key holds a list, format 3 when the Package records Play counts, or format 4 when the Package has water or take-a-break lines."),
             );
             false
         }
@@ -701,7 +716,7 @@ fn parse_manifest_value(value: &Value) -> Result<Manifest, Vec<Diagnostic>> {
             diagnostics.push(
                 Diagnostic::new(
                     CODE_MANIFEST_INVALID_JSON,
-                    "Manifest format must be the integer 1, 2, or 3.",
+                    "Manifest format must be the integer 1, 2, 3, or 4.",
                 )
                 .with_field("format"),
             );
@@ -912,7 +927,7 @@ fn parse_plays(
     walk_on: Option<bool>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Plays> {
-    if format != PACKAGE_FORMAT_PLAYS {
+    if format != PACKAGE_FORMAT_PLAYS && format != PACKAGE_FORMAT_REMINDERS {
         if value.is_some() {
             diagnostics.push(
                 Diagnostic::new(
@@ -927,8 +942,15 @@ fn parse_plays(
 
     let Some(value) = value else {
         diagnostics.push(
-            Diagnostic::new(CODE_MANIFEST_INVALID_JSON, "Format 3 records Play counts.")
-                .with_field("plays"),
+            Diagnostic::new(
+                CODE_MANIFEST_INVALID_JSON,
+                if format == PACKAGE_FORMAT_REMINDERS {
+                    "Format 4 records Play counts."
+                } else {
+                    "Format 3 records Play counts."
+                },
+            )
+            .with_field("plays"),
         );
         return None;
     };
@@ -1031,12 +1053,19 @@ fn parse_dialogue(
         );
         return Dialogue::default();
     };
-    reject_unknown_keys(object, DIALOGUE_KEYS, Some("dialogue"), diagnostics);
+    let keys = if format == PACKAGE_FORMAT_REMINDERS {
+        DIALOGUE_KEYS_FORMAT_4
+    } else {
+        DIALOGUE_KEYS
+    };
+    reject_unknown_keys(object, keys, Some("dialogue"), diagnostics);
     Dialogue {
         test_appearance: parse_dialogue_key(object, "testAppearance", format, false, diagnostics),
         work_complete: parse_dialogue_key(object, "workComplete", format, true, diagnostics),
         break_complete: parse_dialogue_key(object, "breakComplete", format, false, diagnostics),
         aside: parse_dialogue_key(object, "aside", format, false, diagnostics),
+        water: parse_dialogue_key(object, "water", format, false, diagnostics),
+        take_break: parse_dialogue_key(object, "takeBreak", format, false, diagnostics),
     }
 }
 
@@ -1051,7 +1080,10 @@ fn parse_dialogue_key(
         return None;
     };
     let field = format!("dialogue.{key}");
-    if format == PACKAGE_FORMAT_LISTS || format == PACKAGE_FORMAT_PLAYS {
+    if format == PACKAGE_FORMAT_LISTS
+        || format == PACKAGE_FORMAT_PLAYS
+        || format == PACKAGE_FORMAT_REMINDERS
+    {
         return parse_dialogue_list(value, &field, allow_long_work, diagnostics);
     }
     match value {
@@ -1800,6 +1832,25 @@ mod tests {
     }
 
     #[test]
+    fn import_fixture_ripple_is_a_valid_format_4_package() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ripple");
+        let mut context = ValidationContext::default();
+        context.reserved_ids = crate::character::reserved_ids();
+        let validated = validate_package(&path, &context).expect("ripple imports");
+        assert_eq!(validated.manifest.id, "ripple");
+        assert_eq!(validated.manifest.format, 4);
+        assert_eq!(
+            validated.manifest.dialogue.water.as_deref(),
+            Some("There's water if you want it.")
+        );
+        assert_eq!(
+            validated.manifest.dialogue.take_break.as_deref(),
+            Some("You've been at this a while. Step away.")
+        );
+        assert!(validated.warnings.is_empty());
+    }
+
+    #[test]
     fn format_2_dialogue_is_a_list_and_long_work_stays_on_work_complete() {
         let glb = idle_glb();
         let dir = unique_dir().join("list-bot");
@@ -1884,6 +1935,104 @@ mod tests {
             validated.manifest.dialogue.aside.as_deref(),
             Some("Still here.")
         );
+
+        let reminded = unique_dir().join("reminded-bot");
+        fs::create_dir_all(&reminded).unwrap();
+        fs::write(reminded.join("character.glb"), &glb).unwrap();
+        fs::write(
+            reminded.join(MANIFEST_FILE),
+            r#"{
+                "format": 4,
+                "id": "reminded-bot",
+                "displayName": "Reminded Bot",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "plays": { "talk": 1 },
+                "dialogue": {
+                    "water": ["There's water if you want it.", "A glass of water, then I'll go."],
+                    "takeBreak": { "lines": ["You've been at this a while. Step away."] }
+                }
+            }"#,
+        )
+        .unwrap();
+        let validated = validate_package(&reminded, &empty_context()).expect("format 4");
+        assert_eq!(validated.manifest.format, 4);
+        assert_eq!(
+            validated.manifest.dialogue.water.as_deref(),
+            Some("There's water if you want it.")
+        );
+        assert_eq!(
+            validated.manifest.dialogue.take_break.as_deref(),
+            Some("You've been at this a while. Step away.")
+        );
+
+        let format_3_water = unique_dir().join("format-3-water");
+        fs::create_dir_all(&format_3_water).unwrap();
+        fs::write(format_3_water.join("character.glb"), &glb).unwrap();
+        fs::write(
+            format_3_water.join(MANIFEST_FILE),
+            r#"{
+                "format": 3,
+                "id": "format-3-water",
+                "displayName": "Format 3 Water",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "plays": { "talk": 1 },
+                "dialogue": { "water": ["There's water if you want it."] }
+            }"#,
+        )
+        .unwrap();
+        let error = validate_package(&format_3_water, &empty_context()).unwrap_err();
+        assert!(error.iter().any(|diagnostic| {
+            diagnostic.field.as_deref() == Some("dialogue.water")
+                || diagnostic.message.contains("water")
+        }));
+
+        let format_4_string = unique_dir().join("format-4-string");
+        fs::create_dir_all(&format_4_string).unwrap();
+        fs::write(format_4_string.join("character.glb"), &glb).unwrap();
+        fs::write(
+            format_4_string.join(MANIFEST_FILE),
+            r#"{
+                "format": 4,
+                "id": "format-4-string",
+                "displayName": "Format 4 String",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "plays": { "talk": 1 },
+                "dialogue": { "water": "There's water if you want it." }
+            }"#,
+        )
+        .unwrap();
+        assert!(validate_package(&format_4_string, &empty_context()).is_err());
+
+        let format_4_no_plays = unique_dir().join("format-4-no-plays");
+        fs::create_dir_all(&format_4_no_plays).unwrap();
+        fs::write(format_4_no_plays.join("character.glb"), &glb).unwrap();
+        fs::write(
+            format_4_no_plays.join(MANIFEST_FILE),
+            r#"{
+                "format": 4,
+                "id": "format-4-no-plays",
+                "displayName": "Format 4 No Plays",
+                "version": "0.1.0",
+                "model": "character.glb",
+                "visit": ["in-place"],
+                "animations": { "idle": "Idle", "talk": "Idle" },
+                "dialogue": { "water": ["There's water if you want it."] }
+            }"#,
+        )
+        .unwrap();
+        let error = validate_package(&format_4_no_plays, &empty_context()).unwrap_err();
+        assert!(error
+            .iter()
+            .any(|diagnostic| diagnostic.field.as_deref() == Some("plays")));
 
         let counted = unique_dir().join("counted-format-1");
         fs::create_dir_all(&counted).unwrap();

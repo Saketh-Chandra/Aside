@@ -227,6 +227,11 @@ fn perform(app: &AppHandle, command: &Command) -> Result<Job, String> {
             let lines = crate::catalog::additions(&runtime.data_dir);
             Job::Ready(Outcome::ok("catalog").field("lines", lines))
         }
+        Command::RecentVisits => {
+            let runtime = app.state::<crate::Runtime>();
+            let visits = crate::visits::list(&runtime.data_dir);
+            Job::Ready(Outcome::ok("recent-visits").field("visits", visits))
+        }
         Command::CatalogAdd {
             key,
             text,
@@ -268,6 +273,7 @@ fn start_visit(
     block_when_snoozed: bool,
 ) -> Result<Job, String> {
     if block_when_snoozed && crate::timer_snapshot(app).snoozed {
+        crate::record_dropped_for_snooze(app, trigger);
         return Ok(Job::Ready(
             Outcome::ok(name)
                 .exit(1)

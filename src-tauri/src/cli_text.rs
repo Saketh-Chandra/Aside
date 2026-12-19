@@ -77,6 +77,11 @@ const SETTINGS: &[(&str, &str)] = &[
     ("randomIntervalMaxMinutes", "interval-max"),
     ("randomDailyCap", "daily-cap"),
     ("randomCooldownMinutes", "cooldown"),
+    ("waterEnabled", "water-enabled"),
+    ("waterMinutes", "water-minutes"),
+    ("breakEnabled", "break-enabled"),
+    ("breakActiveMinutes", "break-active-minutes"),
+    ("awayMinutes", "away-minutes"),
 ];
 
 struct Text<'a> {
@@ -206,6 +211,7 @@ impl Text<'_> {
             "disable" | "enable" | "select" => self.selection(&command),
             "settings" => self.settings(),
             "catalog" => self.catalog(),
+            "recent-visits" => self.recent_visits(),
             "diagnostic-log" => {
                 self.take(&["path"]);
                 self.done("Wrote the diagnostic log.");
@@ -334,6 +340,45 @@ impl Text<'_> {
             if !known && field != "schemaVersion" {
                 self.pair(field, &scalar(value));
             }
+        }
+    }
+
+    fn recent_visits(&mut self) {
+        self.take(&["visits"]);
+        let visits = self.list("visits").to_vec();
+        if visits.is_empty() {
+            self.done("No Recent visits in the last seven days.");
+            return;
+        }
+        let title = self
+            .style
+            .bold(&format!("{}:", count(visits.len(), "Recent visit")));
+        self.line(title);
+        for visit in &visits {
+            let at = visit
+                .get("atUtcMs")
+                .and_then(Value::as_i64)
+                .and_then(local_clock)
+                .unwrap_or_else(|| visit.get("atUtcMs").map(scalar).unwrap_or_default());
+            let trigger = visit.get("trigger").and_then(Value::as_str).unwrap_or("");
+            let outcome = match visit.get("outcome").and_then(Value::as_str).unwrap_or("") {
+                "presented" => "Presented",
+                "missed" => "Missed",
+                "dropped" => "Dropped",
+                "merged" => "Merged",
+                "silenced" => "Silenced",
+                "replaced" => "Replaced",
+                other => other,
+            };
+            let reason = visit.get("reason").and_then(Value::as_str).unwrap_or("");
+            let line = format!(
+                "- {} {} {} {}",
+                self.style.dim(&at),
+                self.name(trigger),
+                outcome,
+                reason
+            );
+            self.line(line);
         }
     }
 
@@ -534,6 +579,24 @@ mod tests {
         let text = plain(&outcome);
         assert!(text.starts_with("error: Snooze is on"));
         assert!(text.contains("resume-appearances"));
+    }
+
+    #[test]
+    fn recent_visits_name_the_outcome_and_the_reason() {
+        let outcome = Outcome::ok("recent-visits").field(
+            "visits",
+            json!([{
+                "atUtcMs": 1_766_000_000_000i64,
+                "trigger": "reminder.water",
+                "outcome": "dropped",
+                "reason": "Snooze was on."
+            }]),
+        );
+        let text = plain(&outcome);
+        assert!(text.contains("1 Recent visit:"));
+        assert!(text.contains("reminder.water"));
+        assert!(text.contains("Dropped"));
+        assert!(text.contains("Snooze was on."));
     }
 
     #[test]

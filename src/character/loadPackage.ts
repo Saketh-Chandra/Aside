@@ -40,6 +40,32 @@ export function isLoadablePackage(packageId: string): boolean {
   );
 }
 
+export function manifestFromResolved(
+  resolved: ImportedCharacter,
+): CharacterManifest {
+  const plays = resolvedPlays(resolved.plays);
+  const format = resolved.format ?? (plays ? 3 : 1);
+  const lists = format === 2 || format === 3 || format === 4;
+  return hydratePackage(
+    parsePackageManifest({
+      format,
+      id: resolved.id,
+      displayName: resolved.displayName,
+      version: resolved.version,
+      author: resolved.author,
+      description: resolved.description,
+      model: resolved.model,
+      visit: resolved.visit,
+      animations: resolved.animations,
+      dialogue: lists ? dialogueLists(resolved.dialogue) : (resolved.dialogue ?? {}),
+      presentation: resolved.presentation ?? {},
+      ...(plays && (format === 3 || format === 4) ? { plays } : {}),
+    }),
+    resolved.id,
+    resolved.modelPath ? resolved.modelPath : `/characters/${resolved.id}/${resolved.model}`,
+  );
+}
+
 export async function loadPackage(
   packageId: string,
   signal?: AbortSignal,
@@ -62,24 +88,10 @@ export async function loadPackage(
     throw new DOMException("The operation was aborted.", "AbortError");
   }
 
-  const plays = resolvedPlays(resolved.plays);
-  const manifest = parsePackageManifest({
-    format: plays ? 3 : 1,
-    id: resolved.id,
-    displayName: resolved.displayName,
-    version: resolved.version,
-    author: resolved.author,
-    description: resolved.description,
-    model: resolved.model,
-    visit: resolved.visit,
-    animations: resolved.animations,
-    dialogue: plays ? dialogueLists(resolved.dialogue) : (resolved.dialogue ?? {}),
-    presentation: resolved.presentation ?? {},
-    ...(plays ? { plays } : {}),
-  });
+  const manifest = manifestFromResolved(resolved);
 
   if (resolved.bundled) {
-    return hydratePackage(manifest, packageId);
+    return manifest;
   }
 
   if (!resolved.modelPath) {
@@ -156,6 +168,7 @@ type ImportedCharacter = {
   description?: string;
   visit: CharacterManifest["visit"];
   animations: CharacterManifest["animations"];
+  format?: number;
   dialogue?: CharacterManifest["dialogue"];
   presentation?: CharacterManifest["presentation"];
   plays?: {

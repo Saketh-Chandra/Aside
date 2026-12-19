@@ -7,7 +7,14 @@ use crate::persist::{self, PersistError};
 
 const CATALOG_FILE: &str = "line-catalog.json";
 const SCHEMA_VERSION: u32 = 1;
-const KEYS: &[&str] = &["testAppearance", "workComplete", "breakComplete", "aside"];
+const KEYS: &[&str] = &[
+    "testAppearance",
+    "workComplete",
+    "breakComplete",
+    "aside",
+    "water",
+    "takeBreak",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,7 +122,9 @@ mod tests {
         assert_eq!(additions(&dir).len(), 1);
         assert!(add_line(&dir, "aside", "Too long.", true).is_err());
         assert!(add_line(&dir, "workComplete", "That stretch is done.", true).is_ok());
-        assert_eq!(additions(&dir).len(), 2);
+        assert!(add_line(&dir, "water", "There's water if you want it.", false).is_ok());
+        assert!(add_line(&dir, "takeBreak", "Step away for a minute.", true).is_err());
+        assert_eq!(additions(&dir).len(), 3);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -58,6 +58,22 @@ describe("sceneFor", () => {
     );
   });
 
+  test("uses catalog water and take-a-break lines when the Package has none", () => {
+    expect(
+      sceneFor("reminder.water", fox, "right").some(
+        (action) =>
+          action.type === "speak" && action.text === "There's water if you want it.",
+      ),
+    ).toBe(true);
+    expect(
+      sceneFor("reminder.take_break", fox, "right").some(
+        (action) =>
+          action.type === "speak" &&
+          action.text === "You've been at this a while. Step away.",
+      ),
+    ).toBe(true);
+  });
+
   test("uses a quiet aside for a random visit", () => {
     const scene = sceneFor("random.appearance", fox, "right");
     expect(

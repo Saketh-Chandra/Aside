@@ -1,6 +1,6 @@
 # Character Package format 2
 
-Status: accepted. Format `1` stays valid. Format `2` changes only Dialogue: each Trigger key holds a list of sentences. Format `3` keeps these lists and records Play counts. See [format 3](CHARACTER_PACKAGE_FORMAT_3.md).
+Status: accepted. Format `1` stays valid. Format `2` changes only Dialogue: each Trigger key holds a list of sentences. Format `3` keeps these lists and records Play counts. See [format 3](CHARACTER_PACKAGE_FORMAT_3.md). Format `4` keeps format `3` and adds Dialogue keys for water and take-a-break. See [format 4](CHARACTER_PACKAGE_FORMAT_4.md).
 
 A format `2` Dialogue value is either an array of non-empty sentences, or an object:
 

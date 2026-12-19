@@ -169,6 +169,7 @@ pub enum Command {
         text: String,
         long_work: bool,
     },
+    RecentVisits,
     DiagnosticLog,
     SkillInstall(Harness),
     Help,
@@ -255,6 +256,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::Clips(_) => "clips",
         Command::SettingsGet | Command::SettingsSet { .. } => "settings",
         Command::CatalogList | Command::CatalogAdd { .. } => "catalog",
+        Command::RecentVisits => "recent-visits",
         Command::DiagnosticLog => "diagnostic-log",
         Command::SkillInstall(_) => "skill",
         Command::Help => "help",
@@ -285,6 +287,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Command>, String> {
         "snooze" => bare(args, Command::Snooze)?,
         "resume-appearances" => bare(args, Command::ResumeAppearances)?,
         "diagnostic-log" => bare(args, Command::DiagnosticLog)?,
+        "recent-visits" => bare(args, Command::RecentVisits)?,
         "help" => bare(args, Command::Help)?,
         "import" => Command::Import(require_path(&args[1..], "import needs a folder.")?),
         "check" => Command::Check(require_path(&args[1..], "check needs a folder.")?),
@@ -405,6 +408,7 @@ pub fn decode_line(line: &str) -> Result<Command, String> {
         "snooze" => Ok(Command::Snooze),
         "resume-appearances" => Ok(Command::ResumeAppearances),
         "diagnostic-log" => Ok(Command::DiagnosticLog),
+        "recent-visits" => Ok(Command::RecentVisits),
         "settings" => Ok(Command::SettingsGet),
         "catalog" => Ok(Command::CatalogList),
         "help" => Ok(Command::Help),
@@ -495,6 +499,7 @@ fn encode_body(command: &Command) -> String {
         Command::Snooze => "snooze".into(),
         Command::ResumeAppearances => "resume-appearances".into(),
         Command::DiagnosticLog => "diagnostic-log".into(),
+        Command::RecentVisits => "recent-visits".into(),
         Command::Help => "help".into(),
         Command::SettingsGet => "settings".into(),
         Command::CatalogList => "catalog".into(),
@@ -894,6 +899,10 @@ mod tests {
             parse_args(&["snooze".into()]).unwrap(),
             Some(Command::Snooze)
         );
+        assert_eq!(
+            parse_args(&["recent-visits".into()]).unwrap(),
+            Some(Command::RecentVisits)
+        );
         assert!(needs_app(&Command::Appearance));
         assert!(!needs_app(&Command::Check(PathBuf::from("x"))));
         assert!(!needs_app(&Command::Help));
@@ -999,6 +1008,7 @@ mod tests {
                 text: "A short look.".into(),
                 long_work: false,
             },
+            Command::RecentVisits,
             Command::SkillInstall(Harness::Cursor),
             Command::Help,
         ];

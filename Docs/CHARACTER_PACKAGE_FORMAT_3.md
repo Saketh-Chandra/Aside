@@ -1,6 +1,6 @@
 # Character Package format 3
 
-Status: accepted. Format `1` and format `2` stay valid. Format `3` keeps format `2`'s Dialogue lists and records how many Plays a visit waits.
+Status: accepted. Format `1` and format `2` stay valid. Format `3` keeps format `2`'s Dialogue lists and records how many Plays a visit waits. Format `4` keeps format `3` and adds Dialogue keys for water and take-a-break. See [format 4](CHARACTER_PACKAGE_FORMAT_4.md).
 
 A Play is one pass of a Clip, from its first frame through its last frame. The next Play starts again at the first frame. Talk and entrance default to 1. The idle count is optional.
 

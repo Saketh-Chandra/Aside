@@ -37,6 +37,8 @@ const voiced = packageFromData(
 describe("line catalog", () => {
   test("a character with no dialogue for the trigger uses the catalog", () => {
     expect(lineForVisit(quiet, "aside")).toBe(LINE_CATALOG.aside.lines[0]);
+    expect(lineForVisit(quiet, "water")).toBe(LINE_CATALOG.water.lines[0]);
+    expect(lineForVisit(quiet, "takeBreak")).toBe(LINE_CATALOG.takeBreak.lines[0]);
   });
 
   test("long work uses the catalog tag only when the character has no workComplete dialogue", () => {

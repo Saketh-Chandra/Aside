@@ -4,6 +4,7 @@ import {
   DEVELOPMENT_PACKAGE_ID,
   isLoadablePackage,
   manifestFromPreview,
+  manifestFromResolved,
 } from "./loadPackage";
 
 describe("loadable packages", () => {
@@ -73,5 +74,30 @@ describe("loadable packages", () => {
     );
     expect(manifest.format).toBe(1);
     expect(manifest.plays).toBeUndefined();
+  });
+
+  test("an imported format 4 Package keeps water and takeBreak", () => {
+    const manifest = manifestFromResolved({
+      id: "ripple",
+      displayName: "Ripple",
+      version: "0.1.0",
+      model: "character.glb",
+      modelPath: "C:\\Aside\\ripple\\character.glb",
+      bundled: false,
+      format: 4,
+      visit: ["in-place"],
+      animations: { idle: "idle", talk: "idle" },
+      plays: { talk: 1 },
+      dialogue: {
+        water: "There's water if you want it.",
+        takeBreak: "You've been at this a while. Step away.",
+      },
+    });
+    expect(manifest.format).toBe(4);
+    expect(manifest.dialogue.water).toEqual(["There's water if you want it."]);
+    expect(manifest.dialogue.takeBreak).toEqual([
+      "You've been at this a while. Step away.",
+    ]);
+    expect(manifest.plays).toEqual({ talk: 1 });
   });
 });

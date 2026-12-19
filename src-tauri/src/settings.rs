@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
 pub const DEFAULT_WORK_MINUTES: u32 = 25;
 pub const DEFAULT_BREAK_MINUTES: u32 = 5;
 pub const DEFAULT_SNOOZE_MINUTES: u32 = 60;
@@ -11,6 +11,11 @@ pub const DEFAULT_RANDOM_INTERVAL_MIN_MINUTES: u32 = 25;
 pub const DEFAULT_RANDOM_INTERVAL_MAX_MINUTES: u32 = 55;
 pub const DEFAULT_RANDOM_DAILY_CAP: u32 = 6;
 pub const DEFAULT_RANDOM_COOLDOWN_MINUTES: u32 = 20;
+pub const DEFAULT_WATER_ENABLED: bool = true;
+pub const DEFAULT_WATER_MINUTES: u32 = 60;
+pub const DEFAULT_BREAK_REMINDER_ENABLED: bool = true;
+pub const DEFAULT_BREAK_ACTIVE_MINUTES: u32 = 50;
+pub const DEFAULT_AWAY_MINUTES: u32 = 5;
 pub const MIN_INTERVAL_MINUTES: u32 = 1;
 pub const MAX_INTERVAL_MINUTES: u32 = 180;
 pub const MIN_SNOOZE_MINUTES: u32 = 5;
@@ -21,6 +26,8 @@ pub const MIN_DAILY_CAP: u32 = 1;
 pub const MAX_DAILY_CAP: u32 = 24;
 pub const MIN_COOLDOWN_MINUTES: u32 = 1;
 pub const MAX_COOLDOWN_MINUTES: u32 = 480;
+pub const MIN_AWAY_MINUTES: u32 = 1;
+pub const MAX_AWAY_MINUTES: u32 = 180;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +50,16 @@ pub struct Settings {
     pub random_daily_cap: u32,
     #[serde(default = "default_random_cooldown")]
     pub random_cooldown_minutes: u32,
+    #[serde(default = "default_water_enabled")]
+    pub water_enabled: bool,
+    #[serde(default = "default_water_minutes")]
+    pub water_minutes: u32,
+    #[serde(default = "default_break_reminder_enabled")]
+    pub break_enabled: bool,
+    #[serde(default = "default_break_active_minutes")]
+    pub break_active_minutes: u32,
+    #[serde(default = "default_away_minutes")]
+    pub away_minutes: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +82,16 @@ pub struct SettingsInput {
     pub random_daily_cap: u32,
     #[serde(default = "default_random_cooldown")]
     pub random_cooldown_minutes: u32,
+    #[serde(default = "default_water_enabled")]
+    pub water_enabled: bool,
+    #[serde(default = "default_water_minutes")]
+    pub water_minutes: u32,
+    #[serde(default = "default_break_reminder_enabled")]
+    pub break_enabled: bool,
+    #[serde(default = "default_break_active_minutes")]
+    pub break_active_minutes: u32,
+    #[serde(default = "default_away_minutes")]
+    pub away_minutes: u32,
 }
 
 fn default_random_enabled() -> bool {
@@ -88,6 +115,21 @@ fn default_random_daily_cap() -> u32 {
 fn default_random_cooldown() -> u32 {
     DEFAULT_RANDOM_COOLDOWN_MINUTES
 }
+fn default_water_enabled() -> bool {
+    DEFAULT_WATER_ENABLED
+}
+fn default_water_minutes() -> u32 {
+    DEFAULT_WATER_MINUTES
+}
+fn default_break_reminder_enabled() -> bool {
+    DEFAULT_BREAK_REMINDER_ENABLED
+}
+fn default_break_active_minutes() -> u32 {
+    DEFAULT_BREAK_ACTIVE_MINUTES
+}
+fn default_away_minutes() -> u32 {
+    DEFAULT_AWAY_MINUTES
+}
 
 impl Default for Settings {
     fn default() -> Self {
@@ -103,6 +145,11 @@ impl Default for Settings {
             random_interval_max_minutes: DEFAULT_RANDOM_INTERVAL_MAX_MINUTES,
             random_daily_cap: DEFAULT_RANDOM_DAILY_CAP,
             random_cooldown_minutes: DEFAULT_RANDOM_COOLDOWN_MINUTES,
+            water_enabled: DEFAULT_WATER_ENABLED,
+            water_minutes: DEFAULT_WATER_MINUTES,
+            break_enabled: DEFAULT_BREAK_REMINDER_ENABLED,
+            break_active_minutes: DEFAULT_BREAK_ACTIVE_MINUTES,
+            away_minutes: DEFAULT_AWAY_MINUTES,
         }
     }
 }
@@ -120,12 +167,17 @@ impl Settings {
             random_interval_max_minutes: self.random_interval_max_minutes,
             random_daily_cap: self.random_daily_cap,
             random_cooldown_minutes: self.random_cooldown_minutes,
+            water_enabled: self.water_enabled,
+            water_minutes: self.water_minutes,
+            break_enabled: self.break_enabled,
+            break_active_minutes: self.break_active_minutes,
+            away_minutes: self.away_minutes,
         };
         match key {
             "work-minutes" => input.work_minutes = parse_minutes(value, "Work")?,
             "break-minutes" => input.break_minutes = parse_minutes(value, "Break")?,
             "snooze-minutes" => input.snooze_minutes = parse_minutes(value, "Snooze")?,
-            "random-enabled" => input.random_enabled = parse_bool(value)?,
+            "random-enabled" => input.random_enabled = parse_bool(value, "random-enabled")?,
             "active-start" => {
                 input.random_active_start_minutes = parse_minutes(value, "Active hours start")?
             }
@@ -140,9 +192,16 @@ impl Settings {
             }
             "daily-cap" => input.random_daily_cap = parse_minutes(value, "Daily cap")?,
             "cooldown" => input.random_cooldown_minutes = parse_minutes(value, "Cooldown")?,
+            "water-enabled" => input.water_enabled = parse_bool(value, "water-enabled")?,
+            "water-minutes" => input.water_minutes = parse_minutes(value, "Water")?,
+            "break-enabled" => input.break_enabled = parse_bool(value, "break-enabled")?,
+            "break-active-minutes" => {
+                input.break_active_minutes = parse_minutes(value, "Take-a-break")?
+            }
+            "away-minutes" => input.away_minutes = parse_minutes(value, "Away")?,
             _ => {
                 return Err(
-                    "Unknown setting. Use work-minutes, break-minutes, snooze-minutes, random-enabled, active-start, active-end, interval-min, interval-max, daily-cap, or cooldown."
+                    "Unknown setting. Use work-minutes, break-minutes, snooze-minutes, random-enabled, active-start, active-end, interval-min, interval-max, daily-cap, cooldown, water-enabled, water-minutes, break-enabled, break-active-minutes, or away-minutes."
                         .into(),
                 );
             }
@@ -170,6 +229,9 @@ impl Settings {
         }
         let random_daily_cap = validate_cap(input.random_daily_cap)?;
         let random_cooldown_minutes = validate_cooldown(input.random_cooldown_minutes)?;
+        let water_minutes = validate_interval(input.water_minutes, "Water")?;
+        let break_active_minutes = validate_interval(input.break_active_minutes, "Take-a-break")?;
+        let away_minutes = validate_away(input.away_minutes)?;
         Ok(Self {
             schema_version: SETTINGS_SCHEMA_VERSION,
             work_minutes,
@@ -182,6 +244,11 @@ impl Settings {
             random_interval_max_minutes,
             random_daily_cap,
             random_cooldown_minutes,
+            water_enabled: input.water_enabled,
+            water_minutes,
+            break_enabled: input.break_enabled,
+            break_active_minutes,
+            away_minutes,
         })
     }
 
@@ -193,7 +260,10 @@ impl Settings {
     }
 
     pub fn validated_or_default(self) -> Self {
-        if self.schema_version != 1 && self.schema_version != SETTINGS_SCHEMA_VERSION {
+        if self.schema_version != 1
+            && self.schema_version != 2
+            && self.schema_version != SETTINGS_SCHEMA_VERSION
+        {
             return Self::default();
         }
 
@@ -208,6 +278,11 @@ impl Settings {
             random_interval_max_minutes: self.random_interval_max_minutes,
             random_daily_cap: self.random_daily_cap,
             random_cooldown_minutes: self.random_cooldown_minutes,
+            water_enabled: self.water_enabled,
+            water_minutes: self.water_minutes,
+            break_enabled: self.break_enabled,
+            break_active_minutes: self.break_active_minutes,
+            away_minutes: self.away_minutes,
         })
         .unwrap_or_default()
     }
@@ -216,6 +291,16 @@ impl Settings {
         match phase {
             crate::pomodoro::IntervalPhase::Work => self.work_minutes,
             crate::pomodoro::IntervalPhase::Break => self.break_minutes,
+        }
+    }
+
+    pub fn reminder_settings(&self) -> crate::reminder::ReminderSettings {
+        crate::reminder::ReminderSettings {
+            water_enabled: self.water_enabled,
+            water_minutes: self.water_minutes,
+            break_enabled: self.break_enabled,
+            break_active_minutes: self.break_active_minutes,
+            away_minutes: self.away_minutes,
         }
     }
 }
@@ -227,11 +312,11 @@ fn parse_minutes(value: &str, label: &str) -> Result<u32, String> {
         .map_err(|_| format!("{label} must be a whole number."))
 }
 
-fn parse_bool(value: &str) -> Result<bool, String> {
+fn parse_bool(value: &str, key: &str) -> Result<bool, String> {
     match value.trim() {
         "true" | "on" | "1" => Ok(true),
         "false" | "off" | "0" => Ok(false),
-        _ => Err("random-enabled must be true or false.".into()),
+        _ => Err(format!("{key} must be true or false.")),
     }
 }
 
@@ -283,6 +368,16 @@ fn validate_cooldown(minutes: u32) -> Result<u32, String> {
     }
 }
 
+fn validate_away(minutes: u32) -> Result<u32, String> {
+    if (MIN_AWAY_MINUTES..=MAX_AWAY_MINUTES).contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(format!(
+            "Away must be between {MIN_AWAY_MINUTES} and {MAX_AWAY_MINUTES} minutes."
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +394,11 @@ mod tests {
             random_interval_max_minutes: 55,
             random_daily_cap: 6,
             random_cooldown_minutes: 20,
+            water_enabled: true,
+            water_minutes: 60,
+            break_enabled: true,
+            break_active_minutes: 50,
+            away_minutes: 5,
         }
     }
 
@@ -311,6 +411,11 @@ mod tests {
         assert!(settings.random_enabled);
         assert_eq!(settings.random_daily_cap, 6);
         assert_eq!(settings.random_cooldown_minutes, 20);
+        assert!(settings.water_enabled);
+        assert_eq!(settings.water_minutes, 60);
+        assert!(settings.break_enabled);
+        assert_eq!(settings.break_active_minutes, 50);
+        assert_eq!(settings.away_minutes, 5);
     }
 
     #[test]
@@ -348,6 +453,23 @@ mod tests {
         assert_eq!(settings.snooze_minutes, 15);
         assert!(settings.random_enabled);
         assert_eq!(settings.random_interval_min_minutes, 25);
+        assert!(settings.water_enabled);
+        assert_eq!(settings.water_minutes, 60);
+        assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn v2_file_keeps_random_settings_and_fills_reminder_defaults() {
+        let parsed: Settings = serde_json::from_str(
+            r#"{"schemaVersion":2,"workMinutes":40,"breakMinutes":10,"snoozeMinutes":15,"randomEnabled":false,"randomActiveStartMinutes":540,"randomActiveEndMinutes":1080,"randomIntervalMinMinutes":25,"randomIntervalMaxMinutes":55,"randomDailyCap":6,"randomCooldownMinutes":20}"#,
+        )
+        .unwrap();
+        let settings = parsed.validated_or_default();
+        assert_eq!(settings.work_minutes, 40);
+        assert!(!settings.random_enabled);
+        assert!(settings.water_enabled);
+        assert_eq!(settings.break_active_minutes, 50);
+        assert_eq!(settings.away_minutes, 5);
         assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
     }
 
@@ -366,6 +488,20 @@ mod tests {
                 .with_field("random-enabled", "false")
                 .unwrap()
                 .random_enabled
+        );
+        assert_eq!(
+            Settings::default()
+                .with_field("water-minutes", "1")
+                .unwrap()
+                .water_minutes,
+            1
+        );
+        assert_eq!(
+            Settings::default()
+                .with_field("away-minutes", "1")
+                .unwrap()
+                .away_minutes,
+            1
         );
     }
 }

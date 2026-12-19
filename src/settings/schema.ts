@@ -11,10 +11,15 @@ export const settingsInputSchema = z.object({
   randomIntervalMaxMinutes: z.number().int().min(1).max(180),
   randomDailyCap: z.number().int().min(1).max(24),
   randomCooldownMinutes: z.number().int().min(1).max(480),
+  waterEnabled: z.boolean(),
+  waterMinutes: z.number().int().min(1).max(180),
+  breakEnabled: z.boolean(),
+  breakActiveMinutes: z.number().int().min(1).max(180),
+  awayMinutes: z.number().int().min(1).max(180),
 });
 
 export const settingsSchema = settingsInputSchema.extend({
-  schemaVersion: z.union([z.literal(1), z.literal(2)]),
+  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
 });
 
 export const timerSnapshotSchema = z.object({

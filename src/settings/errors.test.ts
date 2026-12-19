@@ -13,6 +13,11 @@ const valid = {
   randomIntervalMaxMinutes: 55,
   randomDailyCap: 6,
   randomCooldownMinutes: 20,
+  waterEnabled: true,
+  waterMinutes: 60,
+  breakEnabled: true,
+  breakActiveMinutes: 50,
+  awayMinutes: 5,
 };
 
 describe("settings error messages", () => {

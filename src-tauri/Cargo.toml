@@ -27,3 +27,9 @@ semver = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rand = "0.8"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_SystemInformation",
+] }
+
