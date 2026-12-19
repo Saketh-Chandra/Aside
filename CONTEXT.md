@@ -116,6 +116,14 @@ _Avoid_: Snooze, failed Appearance, skipped visit
 At most one expiring Pomodoro completion Trigger waiting to become an Appearance.
 _Avoid_: queue, backlog, notification history
 
+**Visit outcome**:
+What became of one Trigger: Presented (the Character reached the Stage), Missed (a Missed Appearance), Dropped (Snooze was on), Merged (it came due again while a held visit was waiting), Silenced (a take-a-break Reminder during Pomodoro Work), or Replaced (it came due with a Reminder that took its place).
+_Avoid_: status, result, failed, skipped (as a catch-all)
+
+**Recent visits**:
+The person's record of the last seven days of Triggers and their Visit outcomes, kept on this computer.
+_Avoid_: history log, analytics, diagnostic log
+
 **Stage**:
 The desktop edge or corner an Appearance occupies.
 _Avoid_: dock, window position, screen side, overlay placement
@@ -147,17 +155,29 @@ Freeze remaining duration of the active Pomodoro interval. Pause does not suppre
 _Avoid_: snooze, pause appearances, stop
 
 **Snooze**:
-Suppress Appearances until a timestamp. Completions still occur; their visits are dropped.
+Suppress Appearances until a timestamp. Completions and Reminders still come due; their visits are dropped.
 _Avoid_: pause, mute, do not disturb
 
 **Reset**:
 Abandon the current cycle and return to Ready Work. Reset emits no Trigger.
 _Avoid_: cancel (Cancel is for Appearances), stop, skip (as a separate command)
 
-## Random schedule
+## Schedules
+
+**Schedule**:
+An Aside-owned rule that fires a Trigger on its own, by the clock, by the person's activity, or at random. Pomodoro and the tray are not Schedules; the person starts those.
+_Avoid_: Trigger source (Pomodoro and the tray are sources too), timer, cron
+
+**Reminder**:
+A Schedule whose due visit waits while the person is Away, instead of being skipped. Repeats that come due while waiting merge into one visit. Snooze still drops it.
+_Avoid_: notification, alarm, Random schedule
+
+**Away**:
+The person has given the computer no keyboard or mouse input for a set number of minutes. Being Away that long also counts as a break.
+_Avoid_: idle (Idle is an Appearance phase), offline, inactive
 
 **Random schedule**:
-A bounded ambient Trigger source that may present Appearances during Active hours without a Pomodoro cue.
+The bounded ambient Schedule that may present Appearances during Active hours without a Pomodoro cue. A due random visit that cannot be presented is skipped, not held.
 _Avoid_: reminder, notification interval, desktop pet loop
 
 **Active hours**:
