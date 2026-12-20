@@ -123,6 +123,16 @@ pub struct AuthorArgs {
     pub replace: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderCliInput {
+    pub text: String,
+    pub hour: u32,
+    pub minute: u32,
+    pub repeat: crate::personal::Repeat,
+    pub show_during_work: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PomodoroAction {
     Start,
@@ -170,6 +180,15 @@ pub enum Command {
         long_work: bool,
     },
     RecentVisits,
+    ReminderList,
+    ReminderAdd(ReminderCliInput),
+    ReminderEdit {
+        id: String,
+        input: ReminderCliInput,
+    },
+    ReminderOn(String),
+    ReminderOff(String),
+    ReminderRemove(String),
     DiagnosticLog,
     SkillInstall(Harness),
     Help,
@@ -257,6 +276,12 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::SettingsGet | Command::SettingsSet { .. } => "settings",
         Command::CatalogList | Command::CatalogAdd { .. } => "catalog",
         Command::RecentVisits => "recent-visits",
+        Command::ReminderList
+        | Command::ReminderAdd(_)
+        | Command::ReminderEdit { .. }
+        | Command::ReminderOn(_)
+        | Command::ReminderOff(_)
+        | Command::ReminderRemove(_) => "reminder",
         Command::DiagnosticLog => "diagnostic-log",
         Command::SkillInstall(_) => "skill",
         Command::Help => "help",
@@ -288,6 +313,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Command>, String> {
         "resume-appearances" => bare(args, Command::ResumeAppearances)?,
         "diagnostic-log" => bare(args, Command::DiagnosticLog)?,
         "recent-visits" => bare(args, Command::RecentVisits)?,
+        "reminder" => parse_reminder(&args[1..])?,
         "help" => bare(args, Command::Help)?,
         "import" => Command::Import(require_path(&args[1..], "import needs a folder.")?),
         "check" => Command::Check(require_path(&args[1..], "check needs a folder.")?),
@@ -410,6 +436,8 @@ pub fn decode_line(line: &str) -> Result<Command, String> {
         "diagnostic-log" => Ok(Command::DiagnosticLog),
         "recent-visits" => Ok(Command::RecentVisits),
         "settings" => Ok(Command::SettingsGet),
+        other if other == "reminder\tlist" => Ok(Command::ReminderList),
+        other if other.starts_with("reminder\t") => decode_reminder(other),
         "catalog" => Ok(Command::CatalogList),
         "help" => Ok(Command::Help),
         #[cfg(any(debug_assertions, test))]
@@ -500,6 +528,18 @@ fn encode_body(command: &Command) -> String {
         Command::ResumeAppearances => "resume-appearances".into(),
         Command::DiagnosticLog => "diagnostic-log".into(),
         Command::RecentVisits => "recent-visits".into(),
+        Command::ReminderList => "reminder\tlist".into(),
+        Command::ReminderAdd(input) => format!(
+            "reminder\tadd\t{}",
+            serde_json::to_string(input).unwrap_or_else(|_| "{}".into())
+        ),
+        Command::ReminderEdit { id, input } => format!(
+            "reminder\tedit\t{id}\t{}",
+            serde_json::to_string(input).unwrap_or_else(|_| "{}".into())
+        ),
+        Command::ReminderOn(id) => format!("reminder\ton\t{id}"),
+        Command::ReminderOff(id) => format!("reminder\toff\t{id}"),
+        Command::ReminderRemove(id) => format!("reminder\tremove\t{id}"),
         Command::Help => "help".into(),
         Command::SettingsGet => "settings".into(),
         Command::CatalogList => "catalog".into(),
@@ -647,6 +687,196 @@ fn parse_settings(args: &[String]) -> Result<Command, String> {
         key: args[1].clone(),
         value: args[2].clone(),
     })
+}
+
+fn parse_reminder(args: &[String]) -> Result<Command, String> {
+    let Some(action) = args.first().map(String::as_str) else {
+        return Err("reminder needs list, add, edit, on, off, or remove.".into());
+    };
+    match action {
+        "list" => {
+            if args.len() > 1 {
+                return Err(format!("Unexpected argument \"{}\".", args[1]));
+            }
+            Ok(Command::ReminderList)
+        }
+        "add" => Ok(Command::ReminderAdd(parse_reminder_input(&args[1..], "add")?)),
+        "edit" => {
+            if args.len() < 2 || args[1].is_empty() || args[1].starts_with("--") {
+                return Err("reminder edit needs an id.".into());
+            }
+            Ok(Command::ReminderEdit {
+                id: args[1].clone(),
+                input: parse_reminder_input(&args[2..], "edit")?,
+            })
+        }
+        "on" | "off" | "remove" => {
+            if args.len() != 2 || args[1].is_empty() {
+                return Err(format!("reminder {action} needs an id."));
+            }
+            if args[1].contains(['\t', '\n', '\r']) {
+                return Err("The reminder id cannot contain tabs or newlines.".into());
+            }
+            match action {
+                "on" => Ok(Command::ReminderOn(args[1].clone())),
+                "off" => Ok(Command::ReminderOff(args[1].clone())),
+                _ => Ok(Command::ReminderRemove(args[1].clone())),
+            }
+        }
+        other => Err(format!("Unknown reminder command \"{other}\".")),
+    }
+}
+
+fn parse_reminder_input(args: &[String], verb: &str) -> Result<ReminderCliInput, String> {
+    let mut at = None;
+    let mut once = None;
+    let mut daily = false;
+    let mut weekdays = false;
+    let mut weekly = None;
+    let mut no_work = false;
+    let mut text_parts = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--at" => {
+                index += 1;
+                let Some(value) = args.get(index) else {
+                    return Err("reminder needs --at HH:MM.".into());
+                };
+                at = Some(parse_hhmm(value)?);
+            }
+            "--once" => {
+                index += 1;
+                let Some(value) = args.get(index) else {
+                    return Err("reminder needs --once YYYY-MM-DD.".into());
+                };
+                once = Some(value.clone());
+            }
+            "--daily" => daily = true,
+            "--weekdays" => weekdays = true,
+            "--weekly" => {
+                index += 1;
+                let Some(value) = args.get(index) else {
+                    return Err("reminder needs --weekly with days such as mon,wed.".into());
+                };
+                weekly = Some(value.clone());
+            }
+            "--no-work" => no_work = true,
+            flag if flag.starts_with("--") => {
+                return Err(format!("Unknown argument \"{flag}\"."));
+            }
+            part => text_parts.push(part.to_string()),
+        }
+        index += 1;
+    }
+    let text = text_parts.join(" ");
+    if text.trim().is_empty() {
+        return Err(format!("reminder {verb} needs the reminder text."));
+    }
+    if text.contains(['\t', '\n', '\r']) {
+        return Err("The reminder text cannot contain tabs or newlines.".into());
+    }
+    let Some((hour, minute)) = at else {
+        return Err("reminder needs --at HH:MM.".into());
+    };
+    let chosen = [once.is_some(), daily, weekdays, weekly.is_some()]
+        .into_iter()
+        .filter(|present| *present)
+        .count();
+    if chosen != 1 {
+        return Err("reminder needs one of --once, --daily, --weekdays, or --weekly.".into());
+    }
+    let repeat = if let Some(date) = once {
+        crate::personal::Repeat {
+            kind: crate::personal::RepeatKind::Once,
+            date: Some(date),
+            days: Vec::new(),
+        }
+    } else if daily {
+        crate::personal::Repeat {
+            kind: crate::personal::RepeatKind::Daily,
+            date: None,
+            days: Vec::new(),
+        }
+    } else if weekdays {
+        crate::personal::Repeat {
+            kind: crate::personal::RepeatKind::Weekdays,
+            date: None,
+            days: Vec::new(),
+        }
+    } else {
+        let days = weekly
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|day| !day.is_empty())
+            .map(str::to_string)
+            .collect();
+        crate::personal::Repeat {
+            kind: crate::personal::RepeatKind::Weekly,
+            date: None,
+            days,
+        }
+    };
+    Ok(ReminderCliInput {
+        text,
+        hour,
+        minute,
+        repeat,
+        show_during_work: !no_work,
+    })
+}
+
+fn parse_hhmm(value: &str) -> Result<(u32, u32), String> {
+    let Some((hour, minute)) = value.split_once(':') else {
+        return Err("reminder needs --at HH:MM.".into());
+    };
+    let hour = hour
+        .parse::<u32>()
+        .map_err(|_| "reminder needs --at HH:MM.".to_string())?;
+    let minute = minute
+        .parse::<u32>()
+        .map_err(|_| "reminder needs --at HH:MM.".to_string())?;
+    if hour > 23 || minute > 59 {
+        return Err("reminder needs --at HH:MM.".into());
+    }
+    Ok((hour, minute))
+}
+
+fn decode_reminder(line: &str) -> Result<Command, String> {
+    let rest = line.strip_prefix("reminder\t").unwrap_or("");
+    if rest == "list" {
+        return Ok(Command::ReminderList);
+    }
+    if let Some(json_body) = rest.strip_prefix("add\t") {
+        let input: ReminderCliInput = serde_json::from_str(json_body)
+            .map_err(|_| "reminder add needs the reminder text, a time, and a repeat.")?;
+        return Ok(Command::ReminderAdd(input));
+    }
+    if let Some(edit) = rest.strip_prefix("edit\t") {
+        let mut parts = edit.splitn(2, '\t');
+        let id = parts.next().unwrap_or("");
+        let json_body = parts.next().unwrap_or("");
+        if id.is_empty() || json_body.is_empty() {
+            return Err("reminder edit needs an id.".into());
+        }
+        let input: ReminderCliInput = serde_json::from_str(json_body)
+            .map_err(|_| "reminder edit needs the reminder text, a time, and a repeat.")?;
+        return Ok(Command::ReminderEdit {
+            id: id.to_string(),
+            input,
+        });
+    }
+    if let Some(id) = rest.strip_prefix("on\t") {
+        return Ok(Command::ReminderOn(require_token(id, "reminder on")?));
+    }
+    if let Some(id) = rest.strip_prefix("off\t") {
+        return Ok(Command::ReminderOff(require_token(id, "reminder off")?));
+    }
+    if let Some(id) = rest.strip_prefix("remove\t") {
+        return Ok(Command::ReminderRemove(require_token(id, "reminder remove")?));
+    }
+    Err("reminder needs list, add, edit, on, off, or remove.".into())
 }
 
 fn parse_catalog(args: &[String]) -> Result<Command, String> {
@@ -903,6 +1133,30 @@ mod tests {
             parse_args(&["recent-visits".into()]).unwrap(),
             Some(Command::RecentVisits)
         );
+        assert_eq!(
+            parse_args(&[
+                "reminder".into(),
+                "add".into(),
+                "Call mom".into(),
+                "--at".into(),
+                "18:00".into(),
+                "--weekly".into(),
+                "sun".into(),
+            ])
+            .unwrap(),
+            Some(Command::ReminderAdd(ReminderCliInput {
+                text: "Call mom".into(),
+                hour: 18,
+                minute: 0,
+                repeat: crate::personal::Repeat {
+                    kind: crate::personal::RepeatKind::Weekly,
+                    date: None,
+                    days: vec!["sun".into()],
+                },
+                show_during_work: true,
+            }))
+        );
+        assert!(parse_args(&["reminder".into(), "fire".into()]).is_err());
         assert!(needs_app(&Command::Appearance));
         assert!(!needs_app(&Command::Check(PathBuf::from("x"))));
         assert!(!needs_app(&Command::Help));
@@ -1009,6 +1263,18 @@ mod tests {
                 long_work: false,
             },
             Command::RecentVisits,
+            Command::ReminderList,
+            Command::ReminderAdd(ReminderCliInput {
+                text: "Call mom".into(),
+                hour: 18,
+                minute: 0,
+                repeat: crate::personal::Repeat {
+                    kind: crate::personal::RepeatKind::Weekly,
+                    date: None,
+                    days: vec!["sun".into()],
+                },
+                show_during_work: true,
+            }),
             Command::SkillInstall(Harness::Cursor),
             Command::Help,
         ];

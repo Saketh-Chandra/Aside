@@ -14,6 +14,12 @@ export const appearancePreviewSchema = z.object({
   idlePlays: z.number().int().min(1).optional(),
 });
 
+export const reminderPayloadSchema = z.object({
+  text: z.string().min(1),
+  due: z.string().min(1),
+  late: z.boolean(),
+});
+
 export const appearanceStartSchema = z.object({
   appearanceId: z.string().min(1),
   characterId: z.string().min(1),
@@ -21,6 +27,7 @@ export const appearanceStartSchema = z.object({
   stage: stageSchema,
   longWork: z.boolean().optional().default(false),
   preview: appearancePreviewSchema.optional(),
+  reminder: reminderPayloadSchema.optional(),
 });
 
 export const appearanceCancelSchema = z.object({

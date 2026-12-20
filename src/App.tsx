@@ -20,7 +20,7 @@ function App() {
       />
 
       {dialogue && phase === "playing" ? (
-        <p className="pointer-events-none absolute inset-x-8 top-6 rounded-2xl border border-white/15 bg-neutral-950/80 px-4 py-3 text-center text-sm text-white shadow-2xl backdrop-blur">
+        <p className="pointer-events-none absolute inset-x-8 top-6 break-words rounded-2xl border border-white/15 bg-neutral-950/80 px-4 py-3 text-center text-sm text-white shadow-2xl backdrop-blur">
           {dialogue}
         </p>
       ) : null}

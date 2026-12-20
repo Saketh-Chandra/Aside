@@ -61,6 +61,18 @@ describe("appearance event payloads", () => {
     ).toBe("tray-send-away");
   });
 
+  test("accepts a Personal reminder payload", () => {
+    const start = appearanceStartSchema.parse({
+      appearanceId: "appearance-3",
+      characterId: "scout",
+      trigger: "reminder.personal",
+      stage: "right",
+      reminder: { text: "Call mom", due: "3:00 PM", late: true },
+    });
+    expect(start.reminder?.text).toBe("Call mom");
+    expect(start.reminder?.late).toBe(true);
+  });
+
   test("accepts a preview of the Settings form", () => {
     const start = appearanceStartSchema.parse({
       appearanceId: "appearance-2",

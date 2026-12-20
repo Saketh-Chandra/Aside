@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { SCENE_DIALOGUE_KEYS, type SceneDialogueKey } from "../character/manifest";
+import { LINE_CATALOG_KEYS, type LineCatalogKey } from "../scene/lines";
 import { addLineCatalogSentence, loadLineCatalogAdditions } from "./ipc";
 import { messageOf } from "./errors";
 
 const fieldClass =
   "h-9 w-full rounded-xl border border-input bg-input/30 px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
-const KEY_LABEL: Record<SceneDialogueKey, string> = {
+const KEY_LABEL: Record<LineCatalogKey, string> = {
   testAppearance: "Make an appearance",
   workComplete: "Work completed",
   breakComplete: "Break completed",
   aside: "A random visit",
   water: "Water",
   takeBreak: "Take-a-break",
+  personalReminder: "Personal reminder opener",
 };
 
 export function LineCatalogSection({
@@ -25,7 +26,7 @@ export function LineCatalogSection({
 }) {
   const [lines, setLines] = useState<Array<{ key: string; text: string; longWork: boolean }>>([]);
   const [text, setText] = useState("");
-  const [key, setKey] = useState<SceneDialogueKey>("aside");
+  const [key, setKey] = useState<LineCatalogKey>("aside");
   const [longWork, setLongWork] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -73,14 +74,14 @@ export function LineCatalogSection({
           className={fieldClass}
           value={key}
           onChange={(event) => {
-            const next = event.target.value as SceneDialogueKey;
+            const next = event.target.value as LineCatalogKey;
             setKey(next);
             if (next !== "workComplete") {
               setLongWork(false);
             }
           }}
         >
-          {SCENE_DIALOGUE_KEYS.map((dialogueKey) => (
+          {LINE_CATALOG_KEYS.map((dialogueKey) => (
             <option key={dialogueKey} value={dialogueKey}>
               {KEY_LABEL[dialogueKey]}
             </option>
@@ -103,7 +104,7 @@ export function LineCatalogSection({
         <ul className="space-y-1">
           {lines.map((line, index) => (
             <li key={`${line.key}-${index}`} className="text-xs text-muted-foreground">
-              {KEY_LABEL[line.key as SceneDialogueKey] ?? line.key}
+              {KEY_LABEL[line.key as LineCatalogKey] ?? line.key}
               {line.longWork ? " · Long Work" : ""}: {line.text}
             </li>
           ))}

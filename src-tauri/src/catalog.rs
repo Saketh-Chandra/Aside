@@ -14,6 +14,7 @@ const KEYS: &[&str] = &[
     "aside",
     "water",
     "takeBreak",
+    "personalReminder",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,7 +125,8 @@ mod tests {
         assert!(add_line(&dir, "workComplete", "That stretch is done.", true).is_ok());
         assert!(add_line(&dir, "water", "There's water if you want it.", false).is_ok());
         assert!(add_line(&dir, "takeBreak", "Step away for a minute.", true).is_err());
-        assert_eq!(additions(&dir).len(), 3);
+        assert!(add_line(&dir, "personalReminder", "A note from you:", false).is_ok());
+        assert_eq!(additions(&dir).len(), 4);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

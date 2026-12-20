@@ -7,7 +7,7 @@ description: Set up Aside and ask it for a visit through the local `aside` comma
 
 Aside is a local desktop app. Talk to it with the `aside` command. The command is the same on every harness. Do not edit Aside's data folder, settings file, or installed Characters by hand. Do not ask Aside to download a model.
 
-A release build does not accept `random`, `work-complete`, or `break-complete`. Those would fire a Pomodoro or random visit with nothing behind it. `aside` cannot fire a water or take-a-break visit.
+A release build does not accept `random`, `work-complete`, or `break-complete`. Those would fire a Pomodoro or random visit with nothing behind it. `aside` cannot fire a water, take-a-break, or Personal reminder visit.
 
 ## Outcome
 
@@ -59,9 +59,11 @@ aside resume-appearances --json
 
 `aside settings` prints the current settings. `aside settings set <key> <value>` changes one. Keys are `work-minutes`, `break-minutes`, `snooze-minutes`, `random-enabled`, `active-start`, `active-end`, `interval-min`, `interval-max`, `daily-cap`, `cooldown`, `water-enabled`, `water-minutes`, `break-enabled`, `break-active-minutes`, and `away-minutes`. `active-start` and `active-end` are minutes from midnight. `random-enabled`, `water-enabled`, and `break-enabled` are `true` or `false`.
 
-`aside catalog add <key> <sentence>` adds a Line catalog sentence. Keys are `testAppearance`, `workComplete`, `breakComplete`, `aside`, `water`, and `takeBreak`. `--long-work` is only for `workComplete`.
+`aside catalog add <key> <sentence>` adds a Line catalog sentence. Keys are `testAppearance`, `workComplete`, `breakComplete`, `aside`, `water`, `takeBreak`, and `personalReminder`. `--long-work` is only for `workComplete`. `personalReminder` is a framing line; the bubble still shows the person's text.
 
-`aside recent-visits --json` lists Recent visits from the last seven days, newest first. Each row has `atUtcMs`, `trigger`, `outcome`, and `reason`. Outcomes are Presented, Missed, Dropped, Merged, Silenced, and Replaced.
+`aside reminder list --json` lists Personal reminders. `aside reminder add "<text>" --at HH:MM` needs one of `--once YYYY-MM-DD`, `--daily`, `--weekdays`, or `--weekly mon,wed`. `--no-work` waits until Work ends. `aside reminder edit <id>` takes the same flags. `aside reminder on <id>`, `off <id>`, and `remove <id>` change one. `aside` cannot fire a Personal reminder.
+
+`aside recent-visits --json` lists Recent visits from the last seven days, newest first. Each row has `atUtcMs`, `trigger`, `outcome`, and `reason`. A Personal reminder row also has `label`, the person's text. Outcomes are Presented, Missed, Dropped, Merged, Silenced, and Replaced.
 
 `aside diagnostic-log` writes the diagnostic log and prints its path.
 

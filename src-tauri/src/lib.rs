@@ -10,6 +10,7 @@ mod diag;
 mod ipc;
 mod overlay;
 mod persist;
+mod personal;
 mod pomodoro;
 mod random;
 mod reminder;
@@ -70,6 +71,7 @@ pub(crate) struct Runtime {
     random: Mutex<RandomSchedule>,
     reminder: Mutex<ReminderSchedule>,
     reminder_saved: Mutex<ReminderState>,
+    personal: Mutex<personal::PersonalRemindersFile>,
     settings: Mutex<Settings>,
     data_dir: PathBuf,
     tray: Mutex<Option<TrayHandles>>,
@@ -80,6 +82,7 @@ pub(crate) struct Runtime {
     pending_package_op: Mutex<Option<character::PendingPackageOp>>,
     package_lock: Mutex<()>,
     visit_report: Mutex<Option<mpsc::SyncSender<VisitReport>>>,
+    personal_visit_label: Mutex<Option<String>>,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -169,7 +172,7 @@ fn persist_random(runtime: &Runtime, state: &RandomState) {
     }
 }
 
-fn persist_reminder(runtime: &Runtime, state: &ReminderState) {
+pub(crate) fn persist_reminder(runtime: &Runtime, state: &ReminderState) {
     if let Err(error) = write_json(&reminder_state_path(&runtime.data_dir), state) {
         eprintln!("failed to persist reminder state: {error}");
         return;
@@ -185,7 +188,18 @@ fn record_visit(app: &AppHandle, trigger: &str, outcome: VisitOutcome, reason: &
     let Some(runtime) = app.try_state::<Runtime>() else {
         return;
     };
-    visits::record(&runtime.data_dir, trigger, outcome, reason);
+    let label = if trigger == personal::TRIGGER_PERSONAL {
+        lock(&runtime.personal_visit_label).clone()
+    } else {
+        None
+    };
+    visits::record_labeled(
+        &runtime.data_dir,
+        trigger,
+        outcome,
+        reason,
+        label.as_deref(),
+    );
 }
 
 fn reminder_settings(settings: &Settings) -> ReminderSettings {
@@ -258,6 +272,17 @@ fn start_appearance_at(
     due: Instant,
     preview: Option<appearance::AppearancePreview>,
 ) -> VisitAttempt {
+    start_appearance_with_reminder(app, trigger, count_random, due, preview, None)
+}
+
+fn start_appearance_with_reminder(
+    app: &AppHandle,
+    trigger: &str,
+    count_random: bool,
+    due: Instant,
+    preview: Option<appearance::AppearancePreview>,
+    reminder: Option<appearance::ReminderPayload>,
+) -> VisitAttempt {
     if frame_deadline_passed(due, Instant::now()) {
         record_miss(app, trigger);
         return VisitAttempt::Missed;
@@ -286,7 +311,15 @@ fn start_appearance_at(
                 preview,
             )
         } else {
-            appearance.begin_visit(trigger, stage, &character_id, due, count_random, long_work)
+            appearance.begin_visit_with_reminder(
+                trigger,
+                stage,
+                &character_id,
+                due,
+                count_random,
+                long_work,
+                reminder,
+            )
         }
     };
     drop(runtime);
@@ -801,6 +834,7 @@ fn tick_reminders(app: &AppHandle, pomodoro_outcome: TickOutcome) {
     );
     let now = Utc::now();
     let since_last_input = activity::time_since_last_input();
+    let personal = lock(&runtime.personal).reminders.clone();
     let result = lock(&runtime.reminder).tick(TickInput {
         now,
         since_last_input,
@@ -810,24 +844,53 @@ fn tick_reminders(app: &AppHandle, pomodoro_outcome: TickOutcome) {
         visit_on_stage,
         pomodoro_waiting,
         settings,
+        offset: local_offset(),
+        personal,
     });
     let current = lock(&runtime.reminder).state().clone();
     if reminder_needs_persist(&lock(&runtime.reminder_saved), &current) {
         persist_reminder(&runtime, &current);
     }
+    if !result.turned_off.is_empty() {
+        let mut file = lock(&runtime.personal);
+        for id in &result.turned_off {
+            let _ = personal::set_enabled(&mut file, id, false);
+        }
+        if let Err(error) = personal::save(&runtime.data_dir, &file) {
+            eprintln!("failed to persist Personal reminders: {error}");
+        }
+    }
     for record in &result.records {
-        visits::record(
+        visits::record_labeled(
             &runtime.data_dir,
             record.trigger,
             record.outcome,
             record.reason,
+            record.label.as_deref(),
         );
     }
     drop(runtime);
     match result.action {
         ReminderTick::None | ReminderTick::PrepareHeld => {}
-        ReminderTick::Play { trigger } => {
-            let _ = start_appearance_at(app, trigger, false, Instant::now(), None);
+        ReminderTick::Play { trigger, personal } => {
+            if let Some(play) = &personal {
+                if let Some(runtime) = app.try_state::<Runtime>() {
+                    *lock(&runtime.personal_visit_label) = Some(play.text.clone());
+                }
+            }
+            let reminder = personal.map(|play| appearance::ReminderPayload {
+                text: play.text,
+                due: play.due_clock,
+                late: play.late,
+            });
+            let _ = start_appearance_with_reminder(
+                app,
+                trigger,
+                false,
+                Instant::now(),
+                None,
+                reminder,
+            );
         }
     }
 }
@@ -862,6 +925,7 @@ fn reconcile_lead(app: &AppHandle) {
         let reminder_settings = reminder_settings(&settings);
         let since_last_input = activity::time_since_last_input();
         let away = is_away(since_last_input, reminder_settings.away_minutes);
+        let personal = lock(&runtime.personal).reminders.clone();
         lock(&runtime.reminder).wants_surface_lead(
             &reminder_settings,
             Utc::now(),
@@ -869,6 +933,7 @@ fn reconcile_lead(app: &AppHandle) {
             snoozed,
             away,
             work_running,
+            &personal,
         )
     };
     let action = lock(&runtime.appearance).consider_lead(
@@ -1085,6 +1150,7 @@ pub fn run() {
             let pomodoro = load_pomodoro(&data_dir);
             let random = load_random(&data_dir, &settings);
             let reminder = load_reminder(&data_dir);
+            let personal = personal::load(&data_dir);
             let character_state = character::load_state(&character_state_path(&data_dir));
 
             app.manage(Runtime {
@@ -1093,6 +1159,7 @@ pub fn run() {
                 random: Mutex::new(random),
                 reminder: Mutex::new(reminder),
                 reminder_saved: Mutex::new(ReminderState::default()),
+                personal: Mutex::new(personal),
                 settings: Mutex::new(settings),
                 data_dir: data_dir.clone(),
                 tray: Mutex::new(None),
@@ -1103,6 +1170,7 @@ pub fn run() {
                 pending_package_op: Mutex::new(None),
                 package_lock: Mutex::new(()),
                 visit_report: Mutex::new(None),
+                personal_visit_label: Mutex::new(None),
             });
 
             let runtime = app.state::<Runtime>();
@@ -1111,6 +1179,9 @@ pub fn run() {
             persist_random(&runtime, lock(&runtime.random).state());
             persist_reminder(&runtime, lock(&runtime.reminder).state());
             *lock(&runtime.reminder_saved) = lock(&runtime.reminder).state().clone();
+            if let Err(error) = personal::save(&runtime.data_dir, &lock(&runtime.personal)) {
+                eprintln!("failed to persist Personal reminders: {error}");
+            }
             let character_state = lock(&runtime.character_state).clone();
             write_json(&character_state_path(&runtime.data_dir), &character_state)
                 .unwrap_or_else(|error| eprintln!("failed to persist character state: {error}"));
@@ -1159,7 +1230,12 @@ pub fn run() {
             catalog::add_line_catalog_sentence,
             diag::export_diagnostic_log,
             diag::open_alpha_notes,
-            visits::get_recent_visits
+            visits::get_recent_visits,
+            personal::list_personal_reminders,
+            personal::add_personal_reminder,
+            personal::update_personal_reminder,
+            personal::set_personal_reminder_enabled,
+            personal::remove_personal_reminder
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -25,7 +25,7 @@ With Aside not running, from the installed exe:
 2. `check` the bad folder. Expect exit 1 and `diagnostics`.
 3. `help`. Expect exit 0.
 4. An unknown verb. Expect exit 2.
-5. `random`, `work-complete`, and `break-complete`. A release exe rejects them. `reminder.water` and `reminder.take_break` are not visit commands either.
+5. `random`, `work-complete`, and `break-complete`. A release exe rejects them. `reminder.water` and `reminder.take_break` are not visit commands either. `aside reminder fire` is not a command.
 
 Then launch Aside with the scheduled task so the process is in session 1. From SSH, run the same exe:
 
@@ -37,6 +37,7 @@ Then launch Aside with the scheduled task so the process is in session 1. From S
 11. `import` the bad folder, then `import` Pebble. The bad import stays failed. Pebble becomes the selected Character. Do not import scout, fox, or spider-man.
 12. `catalog add aside` with one sentence, then `catalog list`.
 13. `recent-visits`. Expect exit 0 and JSON with `visits`. After the snoozed `appearance`, a Dropped row for that visit is enough.
+13b. `reminder add "Call mom" --at 18:00 --weekly sun --json`, then `reminder list --json`. Expect the new Personal reminder. Then `reminder remove` that id. `reminder fire` exits 2.
 14. `diagnostic-log`. Expect a path and a new export line.
 15. `skill install cursor`. Expect the skill file under the VM user's `.cursor\skills\aside\SKILL.md`.
 16. `quit`. One `aside.exe` is gone. A second launch with no arguments exits and does not create a second tray.

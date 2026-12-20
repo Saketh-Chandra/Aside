@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { z } from "zod";
-import { SCENE_DIALOGUE_KEYS } from "../character/manifest";
+import { LINE_CATALOG_KEYS } from "../scene/lines";
 import {
   characterInventorySchema,
   mutationResultSchema,
@@ -94,7 +94,7 @@ export async function testAuthoredAppearance(input: {
 }
 
 const catalogLineSchema = z.object({
-  key: z.enum(SCENE_DIALOGUE_KEYS),
+  key: z.enum(LINE_CATALOG_KEYS),
   text: z.string().min(1),
   longWork: z.boolean().optional().default(false),
 });
@@ -104,7 +104,7 @@ export async function loadLineCatalogAdditions() {
 }
 
 export async function addLineCatalogSentence(input: {
-  key: (typeof SCENE_DIALOGUE_KEYS)[number];
+  key: (typeof LINE_CATALOG_KEYS)[number];
   text: string;
   longWork: boolean;
 }) {
@@ -161,12 +161,77 @@ const recentVisitSchema = z.object({
   trigger: z.string().min(1),
   outcome: z.enum(["presented", "missed", "dropped", "merged", "silenced", "replaced"]),
   reason: z.string(),
+  label: z.string().optional(),
 });
 
 export type RecentVisit = z.infer<typeof recentVisitSchema>;
 
 export async function loadRecentVisits(): Promise<RecentVisit[]> {
   return z.array(recentVisitSchema).parse(await invoke("get_recent_visits"));
+}
+
+const personalRepeatSchema = z.object({
+  kind: z.enum(["once", "daily", "weekdays", "weekly"]),
+  date: z.string().optional(),
+  days: z.array(z.string()).optional().default([]),
+});
+
+const personalReminderSchema = z.object({
+  id: z.string().min(1),
+  text: z.string().min(1),
+  enabled: z.boolean(),
+  showDuringWork: z.boolean(),
+  hour: z.number().int().min(0).max(23),
+  minute: z.number().int().min(0).max(59),
+  repeat: personalRepeatSchema,
+  summary: z.string().min(1),
+});
+
+export type PersonalReminder = z.infer<typeof personalReminderSchema>;
+
+export type PersonalReminderInput = {
+  text: string;
+  hour: number;
+  minute: number;
+  repeat: {
+    kind: "once" | "daily" | "weekdays" | "weekly";
+    date?: string;
+    days?: string[];
+  };
+  showDuringWork: boolean;
+  enabled: boolean;
+};
+
+export async function listPersonalReminders(): Promise<PersonalReminder[]> {
+  return z.array(personalReminderSchema).parse(await invoke("list_personal_reminders"));
+}
+
+export async function addPersonalReminder(
+  input: PersonalReminderInput,
+): Promise<PersonalReminder> {
+  return personalReminderSchema.parse(await invoke("add_personal_reminder", { input }));
+}
+
+export async function updatePersonalReminder(
+  id: string,
+  input: PersonalReminderInput,
+): Promise<PersonalReminder> {
+  return personalReminderSchema.parse(
+    await invoke("update_personal_reminder", { id, input }),
+  );
+}
+
+export async function setPersonalReminderEnabled(
+  id: string,
+  enabled: boolean,
+): Promise<PersonalReminder> {
+  return personalReminderSchema.parse(
+    await invoke("set_personal_reminder_enabled", { id, enabled }),
+  );
+}
+
+export async function removePersonalReminder(id: string): Promise<PersonalReminder> {
+  return personalReminderSchema.parse(await invoke("remove_personal_reminder", { id }));
 }
 
 export function exportDiagnosticLog(): Promise<string> {

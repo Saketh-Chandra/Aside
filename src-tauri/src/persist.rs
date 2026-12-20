@@ -10,6 +10,7 @@ pub const SETTINGS_FILE: &str = "settings.json";
 pub const TIMER_STATE_FILE: &str = "timer-state.json";
 pub const RANDOM_STATE_FILE: &str = "random-state.json";
 pub const REMINDER_STATE_FILE: &str = "reminder-state.json";
+pub const REMINDERS_FILE: &str = "reminders.json";
 pub const CHARACTER_STATE_FILE: &str = "character-state.json";
 pub const CHARACTERS_DIR: &str = "characters";
 
@@ -56,6 +57,10 @@ pub fn random_state_path(data_dir: &Path) -> PathBuf {
 
 pub fn reminder_state_path(data_dir: &Path) -> PathBuf {
     data_dir.join(REMINDER_STATE_FILE)
+}
+
+pub fn reminders_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(REMINDERS_FILE)
 }
 
 pub fn character_state_path(data_dir: &Path) -> PathBuf {

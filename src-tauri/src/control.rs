@@ -232,6 +232,49 @@ fn perform(app: &AppHandle, command: &Command) -> Result<Job, String> {
             let visits = crate::visits::list(&runtime.data_dir);
             Job::Ready(Outcome::ok("recent-visits").field("visits", visits))
         }
+        Command::ReminderList => {
+            let runtime = app.state::<crate::Runtime>();
+            let reminders = crate::personal::views(&crate::lock(&runtime.personal));
+            Job::Ready(Outcome::ok("reminder").field("reminders", reminders))
+        }
+        Command::ReminderAdd(input) => {
+            let runtime = app.state::<crate::Runtime>();
+            Job::Ready(reminder_outcome(
+                "reminder",
+                crate::personal::apply_add(&runtime, reminder_input(input, true)),
+            ))
+        }
+        Command::ReminderEdit { id, input } => {
+            let runtime = app.state::<crate::Runtime>();
+            let enabled = crate::personal::find(&crate::lock(&runtime.personal), id)
+                .map(|reminder| reminder.enabled)
+                .unwrap_or(true);
+            Job::Ready(reminder_outcome(
+                "reminder",
+                crate::personal::apply_update(&runtime, id, reminder_input(input, enabled)),
+            ))
+        }
+        Command::ReminderOn(id) => {
+            let runtime = app.state::<crate::Runtime>();
+            Job::Ready(reminder_outcome(
+                "reminder",
+                crate::personal::apply_enabled(&runtime, id, true),
+            ))
+        }
+        Command::ReminderOff(id) => {
+            let runtime = app.state::<crate::Runtime>();
+            Job::Ready(reminder_outcome(
+                "reminder",
+                crate::personal::apply_enabled(&runtime, id, false),
+            ))
+        }
+        Command::ReminderRemove(id) => {
+            let runtime = app.state::<crate::Runtime>();
+            Job::Ready(reminder_outcome(
+                "reminder",
+                crate::personal::apply_remove(&runtime, id),
+            ))
+        }
         Command::CatalogAdd {
             key,
             text,
@@ -362,6 +405,30 @@ fn timer_outcome(app: &AppHandle, command: &str, ok: bool, message: Option<&str>
         Outcome::fail(command, message.unwrap_or("The timer did not change."))
     };
     outcome.field("timer", timer)
+}
+
+fn reminder_input(
+    input: &cli::ReminderCliInput,
+    enabled: bool,
+) -> crate::personal::PersonalReminderInput {
+    crate::personal::PersonalReminderInput {
+        text: input.text.clone(),
+        hour: input.hour,
+        minute: input.minute,
+        repeat: input.repeat.clone(),
+        show_during_work: input.show_during_work,
+        enabled,
+    }
+}
+
+fn reminder_outcome(
+    command: &str,
+    result: Result<crate::personal::PersonalReminderView, crate::personal::FieldError>,
+) -> Outcome {
+    match result {
+        Ok(reminder) => Outcome::ok(command).field("reminder", reminder),
+        Err(error) => Outcome::fail(command, error.message).field("field", error.field),
+    }
 }
 
 fn set_setting(app: &AppHandle, key: &str, value: &str) -> Outcome {

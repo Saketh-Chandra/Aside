@@ -5,14 +5,20 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::personal::{
+    format_due_clock, next_due_after, PersonalReminder, RepeatKind, TRIGGER_PERSONAL,
+};
 use crate::visits::VisitOutcome;
 
-pub const REMINDER_STATE_SCHEMA_VERSION: u32 = 1;
+pub const REMINDER_STATE_SCHEMA_VERSION: u32 = 2;
+pub const REMINDER_STATE_SCHEMA_VERSION_V1: u32 = 1;
 pub const TRIGGER_WATER: &str = "reminder.water";
 pub const TRIGGER_TAKE_BREAK: &str = "reminder.take_break";
+/// A visit that starts more than this long after its due time is late.
+pub const LATE_AFTER_MS: i64 = 2_000;
 
 pub const DEFAULT_WATER_ENABLED: bool = true;
 pub const DEFAULT_WATER_MINUTES: u32 = 60;
@@ -30,6 +36,35 @@ pub struct RecordedVisit {
     pub trigger: &'static str,
     pub outcome: VisitOutcome,
     pub reason: &'static str,
+    pub label: Option<String>,
+}
+
+impl RecordedVisit {
+    fn new(trigger: &'static str, outcome: VisitOutcome, reason: &'static str) -> Self {
+        Self {
+            trigger,
+            outcome,
+            reason,
+            label: None,
+        }
+    }
+
+    fn personal(outcome: VisitOutcome, reason: &'static str, text: &str) -> Self {
+        Self {
+            trigger: TRIGGER_PERSONAL,
+            outcome,
+            reason,
+            label: Some(text.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalReminderState {
+    pub id: String,
+    pub waiting_due_utc_ms: Option<i64>,
+    pub held: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +77,8 @@ pub struct ReminderState {
     pub take_break_held: bool,
     pub last_tick_utc_ms: Option<i64>,
     pub held_awaiting_surface: bool,
+    #[serde(default)]
+    pub personal: Vec<PersonalReminderState>,
 }
 
 impl Default for ReminderState {
@@ -54,12 +91,25 @@ impl Default for ReminderState {
             take_break_held: false,
             last_tick_utc_ms: None,
             held_awaiting_surface: false,
+            personal: Vec::new(),
         }
     }
 }
 
 impl ReminderState {
     pub fn validated_or_default(self) -> Self {
+        if self.schema_version == REMINDER_STATE_SCHEMA_VERSION_V1 {
+            return Self {
+                schema_version: REMINDER_STATE_SCHEMA_VERSION,
+                water_next_due_utc_ms: self.water_next_due_utc_ms,
+                take_break_active_ms: self.take_break_active_ms,
+                water_held: self.water_held,
+                take_break_held: self.take_break_held,
+                last_tick_utc_ms: self.last_tick_utc_ms,
+                held_awaiting_surface: self.held_awaiting_surface,
+                personal: Vec::new(),
+            };
+        }
         if self.schema_version != REMINDER_STATE_SCHEMA_VERSION {
             return Self::default();
         }
@@ -88,7 +138,7 @@ impl Default for ReminderSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct TickInput {
     pub now: DateTime<Utc>,
     pub since_last_input: Option<Duration>,
@@ -98,19 +148,34 @@ pub struct TickInput {
     pub visit_on_stage: bool,
     pub pomodoro_waiting: bool,
     pub settings: ReminderSettings,
+    pub offset: FixedOffset,
+    pub personal: Vec<PersonalReminder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonalPlay {
+    pub id: String,
+    pub text: String,
+    pub due_utc_ms: i64,
+    pub due_clock: String,
+    pub late: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReminderTick {
     None,
     PrepareHeld,
-    Play { trigger: &'static str },
+    Play {
+        trigger: &'static str,
+        personal: Option<PersonalPlay>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TickResult {
     pub action: ReminderTick,
     pub records: Vec<RecordedVisit>,
+    pub turned_off: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -147,12 +212,14 @@ impl ReminderSchedule {
         snoozed: bool,
         away: bool,
         work_running: bool,
+        personal: &[PersonalReminder],
     ) -> bool {
         if snoozed {
             return false;
         }
         if self.state.held_awaiting_surface
             || ((self.state.water_held || self.state.take_break_held) && !away)
+            || (self.personal_held_ready(personal, away, work_running) && !away)
         {
             return true;
         }
@@ -165,6 +232,9 @@ impl ReminderSchedule {
                 }
             }
         }
+        if self.personal_lead(personal, now, lead_ms, away, work_running) {
+            return true;
+        }
         if !settings.break_enabled || work_running || away {
             return false;
         }
@@ -175,17 +245,21 @@ impl ReminderSchedule {
 
     pub fn tick(&mut self, input: TickInput) -> TickResult {
         let mut records = Vec::new();
+        let mut turned_off = Vec::new();
         let now_ms = input.now.timestamp_millis();
-        let elapsed_ms = self
+        let gap_ms = self
             .state
             .last_tick_utc_ms
             .map(|last| now_ms.saturating_sub(last).max(0) as u64)
-            .unwrap_or(0)
-            .min(MAX_OBSERVED_TICK_MS);
+            .unwrap_or(0);
+        let elapsed_ms = gap_ms.min(MAX_OBSERVED_TICK_MS);
+        let unobserved_gap = gap_ms > MAX_OBSERVED_TICK_MS;
+        let previous_tick_utc_ms = self.state.last_tick_utc_ms;
         self.state.last_tick_utc_ms = Some(now_ms);
 
         let away = is_away(input.since_last_input, input.settings.away_minutes);
         self.ensure_water_clock(input.settings, input.now);
+        self.sync_personal(&input, previous_tick_utc_ms);
 
         if !input.settings.water_enabled {
             self.state.water_held = false;
@@ -195,18 +269,20 @@ impl ReminderSchedule {
             self.state.take_break_active_ms = 0;
         }
 
-        self.advance_take_break(input, away, elapsed_ms, &mut records);
+        self.advance_take_break(&input, away, elapsed_ms, &mut records);
         if input.break_completed {
             self.reset_take_break();
         }
-        self.advance_water(input, away, &mut records);
+        self.advance_water(&input, away, &mut records);
+        self.advance_personal(&input, away, unobserved_gap, &mut records);
 
         if input.snoozed {
-            self.drop_due_for_snooze(input, &mut records);
+            self.drop_due_for_snooze(&input, &mut records, &mut turned_off);
             self.state.held_awaiting_surface = false;
             return TickResult {
                 action: ReminderTick::None,
                 records,
+                turned_off,
             };
         }
 
@@ -215,6 +291,7 @@ impl ReminderSchedule {
             return TickResult {
                 action: ReminderTick::None,
                 records,
+                turned_off,
             };
         }
 
@@ -222,26 +299,60 @@ impl ReminderSchedule {
             return TickResult {
                 action: ReminderTick::None,
                 records,
+                turned_off,
             };
         }
 
-        let held = self.state.water_held || self.state.take_break_held;
+        let held = self.state.water_held
+            || self.state.take_break_held
+            || self.personal_held_ready(&input.personal, away, input.work_running);
         if held && !self.state.held_awaiting_surface {
             self.state.held_awaiting_surface = true;
             return TickResult {
                 action: ReminderTick::PrepareHeld,
                 records,
+                turned_off,
             };
         }
 
-        let water_ready = self.water_ready(input);
-        let break_ready = self.take_break_ready(input);
+        if let Some(play) = self.personal_ready(&input) {
+            if self.water_ready(&input) {
+                records.push(RecordedVisit::new(
+                    TRIGGER_WATER,
+                    VisitOutcome::Replaced,
+                    "A Personal reminder came due with it.",
+                ));
+                self.restart_water(input.settings, input.now);
+                self.state.water_held = false;
+            }
+            if self.take_break_ready(&input) {
+                records.push(RecordedVisit::new(
+                    TRIGGER_TAKE_BREAK,
+                    VisitOutcome::Replaced,
+                    "A Personal reminder came due with it.",
+                ));
+                self.reset_take_break();
+            }
+            self.finish_personal_play(&input, &play, &mut turned_off);
+            self.state.held_awaiting_surface = false;
+            return TickResult {
+                action: ReminderTick::Play {
+                    trigger: TRIGGER_PERSONAL,
+                    personal: Some(play),
+                },
+                records,
+                turned_off,
+            };
+        }
+
+        let water_ready = self.water_ready(&input);
+        let break_ready = self.take_break_ready(&input);
         if water_ready && break_ready {
-            records.push(RecordedVisit {
-                trigger: TRIGGER_WATER,
-                outcome: VisitOutcome::Replaced,
-                reason: "Take-a-break came due with it.",
-            });
+            records.push(RecordedVisit::new(
+                TRIGGER_WATER,
+                VisitOutcome::Replaced,
+                "Take-a-break came due with it.",
+            ));
             self.restart_water(input.settings, input.now);
             self.state.water_held = false;
             self.state.take_break_held = false;
@@ -250,8 +361,10 @@ impl ReminderSchedule {
             return TickResult {
                 action: ReminderTick::Play {
                     trigger: TRIGGER_TAKE_BREAK,
+                    personal: None,
                 },
                 records,
+                turned_off,
             };
         }
         if break_ready {
@@ -261,8 +374,10 @@ impl ReminderSchedule {
             return TickResult {
                 action: ReminderTick::Play {
                     trigger: TRIGGER_TAKE_BREAK,
+                    personal: None,
                 },
                 records,
+                turned_off,
             };
         }
         if water_ready {
@@ -272,8 +387,10 @@ impl ReminderSchedule {
             return TickResult {
                 action: ReminderTick::Play {
                     trigger: TRIGGER_WATER,
+                    personal: None,
                 },
                 records,
+                turned_off,
             };
         }
 
@@ -281,6 +398,7 @@ impl ReminderSchedule {
         TickResult {
             action: ReminderTick::None,
             records,
+            turned_off,
         }
     }
 
@@ -315,7 +433,7 @@ impl ReminderSchedule {
 
     fn advance_take_break(
         &mut self,
-        input: TickInput,
+        input: &TickInput,
         away: bool,
         elapsed_ms: u64,
         records: &mut Vec<RecordedVisit>,
@@ -329,11 +447,11 @@ impl ReminderSchedule {
         }
         if input.work_running {
             if self.take_break_due(input.settings) || self.state.take_break_held {
-                records.push(RecordedVisit {
-                    trigger: TRIGGER_TAKE_BREAK,
-                    outcome: VisitOutcome::Silenced,
-                    reason: "Pomodoro Work is running.",
-                });
+                records.push(RecordedVisit::new(
+                    TRIGGER_TAKE_BREAK,
+                    VisitOutcome::Silenced,
+                    "Pomodoro Work is running.",
+                ));
                 self.reset_take_break();
             }
             return;
@@ -341,7 +459,7 @@ impl ReminderSchedule {
         self.state.take_break_active_ms = self.state.take_break_active_ms.saturating_add(elapsed_ms);
     }
 
-    fn advance_water(&mut self, input: TickInput, away: bool, records: &mut Vec<RecordedVisit>) {
+    fn advance_water(&mut self, input: &TickInput, away: bool, records: &mut Vec<RecordedVisit>) {
         if !input.settings.water_enabled {
             return;
         }
@@ -352,11 +470,11 @@ impl ReminderSchedule {
             return;
         }
         if self.state.water_held {
-            records.push(RecordedVisit {
-                trigger: TRIGGER_WATER,
-                outcome: VisitOutcome::Merged,
-                reason: "A held water visit was already waiting.",
-            });
+            records.push(RecordedVisit::new(
+                TRIGGER_WATER,
+                VisitOutcome::Merged,
+                "A held water visit was already waiting.",
+            ));
             self.restart_water(input.settings, input.now);
             return;
         }
@@ -366,27 +484,57 @@ impl ReminderSchedule {
         }
     }
 
-    fn drop_due_for_snooze(&mut self, input: TickInput, records: &mut Vec<RecordedVisit>) {
-        if input.settings.water_enabled
-            && (self.water_due(input.now) || self.state.water_held)
-        {
-            records.push(RecordedVisit {
-                trigger: TRIGGER_WATER,
-                outcome: VisitOutcome::Dropped,
-                reason: "Snooze was on.",
-            });
+    fn drop_due_for_snooze(
+        &mut self,
+        input: &TickInput,
+        records: &mut Vec<RecordedVisit>,
+        turned_off: &mut Vec<String>,
+    ) {
+        if input.settings.water_enabled && (self.water_due(input.now) || self.state.water_held) {
+            records.push(RecordedVisit::new(
+                TRIGGER_WATER,
+                VisitOutcome::Dropped,
+                "Snooze was on.",
+            ));
             self.state.water_held = false;
             self.restart_water(input.settings, input.now);
         }
         if input.settings.break_enabled
             && (self.take_break_due(input.settings) || self.state.take_break_held)
         {
-            records.push(RecordedVisit {
-                trigger: TRIGGER_TAKE_BREAK,
-                outcome: VisitOutcome::Dropped,
-                reason: "Snooze was on.",
-            });
+            records.push(RecordedVisit::new(
+                TRIGGER_TAKE_BREAK,
+                VisitOutcome::Dropped,
+                "Snooze was on.",
+            ));
             self.reset_take_break();
+        }
+        for reminder in &input.personal {
+            if !reminder.enabled {
+                continue;
+            }
+            let Some(state) = self.personal_state_mut(&reminder.id) else {
+                continue;
+            };
+            let due = state
+                .waiting_due_utc_ms
+                .is_some_and(|due| input.now.timestamp_millis() >= due);
+            if !(due || state.held) {
+                continue;
+            }
+            records.push(RecordedVisit::personal(
+                VisitOutcome::Dropped,
+                "Snooze was on.",
+                &reminder.text,
+            ));
+            state.held = false;
+            if reminder.repeat.kind == RepeatKind::Once {
+                state.waiting_due_utc_ms = None;
+                turned_off.push(reminder.id.clone());
+            } else {
+                state.waiting_due_utc_ms = next_due_after(reminder, input.now, input.offset)
+                    .map(|due| due.timestamp_millis());
+            }
         }
     }
 
@@ -401,14 +549,250 @@ impl ReminderSchedule {
         self.state.take_break_active_ms >= threshold
     }
 
-    fn water_ready(&self, input: TickInput) -> bool {
+    fn water_ready(&self, input: &TickInput) -> bool {
         input.settings.water_enabled && (self.state.water_held || self.water_due(input.now))
     }
 
-    fn take_break_ready(&self, input: TickInput) -> bool {
+    fn take_break_ready(&self, input: &TickInput) -> bool {
         input.settings.break_enabled
             && !input.work_running
             && (self.state.take_break_held || self.take_break_due(input.settings))
+    }
+
+    fn sync_personal(&mut self, input: &TickInput, previous_tick_utc_ms: Option<i64>) {
+        self.state.personal.retain(|state| {
+            input
+                .personal
+                .iter()
+                .any(|reminder| reminder.id == state.id)
+        });
+        for reminder in &input.personal {
+            if !self
+                .state
+                .personal
+                .iter()
+                .any(|state| state.id == reminder.id)
+            {
+                self.state.personal.push(PersonalReminderState {
+                    id: reminder.id.clone(),
+                    waiting_due_utc_ms: None,
+                    held: false,
+                });
+            }
+            let Some(state) = self.personal_state_mut(&reminder.id) else {
+                continue;
+            };
+            if !reminder.enabled {
+                state.held = false;
+                state.waiting_due_utc_ms = None;
+                continue;
+            }
+            if state.waiting_due_utc_ms.is_none() && !state.held {
+                let missed_while_closed = previous_tick_utc_ms.and_then(|last| {
+                    crate::personal::latest_due_at_or_before(reminder, input.now, input.offset)
+                        .filter(|due| due.timestamp_millis() > last)
+                });
+                state.waiting_due_utc_ms = missed_while_closed
+                    .or_else(|| next_due_after(reminder, input.now, input.offset))
+                    .map(|due| due.timestamp_millis());
+            }
+        }
+    }
+
+    fn advance_personal(
+        &mut self,
+        input: &TickInput,
+        away: bool,
+        unobserved_gap: bool,
+        records: &mut Vec<RecordedVisit>,
+    ) {
+        for reminder in &input.personal {
+            if !reminder.enabled {
+                continue;
+            }
+            let Some(state) = self
+                .state
+                .personal
+                .iter()
+                .find(|state| state.id == reminder.id)
+                .cloned()
+            else {
+                continue;
+            };
+            let Some(mut due_ms) = state.waiting_due_utc_ms else {
+                continue;
+            };
+            if input.now.timestamp_millis() < due_ms {
+                continue;
+            }
+
+            let mut held = state.held;
+            loop {
+                let Some(due) = DateTime::from_timestamp_millis(due_ms) else {
+                    break;
+                };
+                let Some(next) = next_due_after(reminder, due, input.offset) else {
+                    break;
+                };
+                if next.timestamp_millis() > input.now.timestamp_millis() {
+                    break;
+                }
+                records.push(RecordedVisit::personal(
+                    VisitOutcome::Merged,
+                    "A held Personal reminder was already waiting.",
+                    &reminder.text,
+                ));
+                due_ms = next.timestamp_millis();
+                held = true;
+            }
+
+            let waiting_for_work = input.work_running && !reminder.show_during_work;
+            if !held && (away || unobserved_gap || waiting_for_work) {
+                held = true;
+            } else if held && waiting_for_work {
+                held = true;
+            }
+
+            if let Some(state) = self.personal_state_mut(&reminder.id) {
+                state.waiting_due_utc_ms = Some(due_ms);
+                state.held = held;
+            }
+        }
+    }
+
+    fn personal_ready(&self, input: &TickInput) -> Option<PersonalPlay> {
+        let mut chosen: Option<(&PersonalReminder, i64, bool)> = None;
+        for reminder in &input.personal {
+            if !reminder.enabled {
+                continue;
+            }
+            if input.work_running && !reminder.show_during_work {
+                continue;
+            }
+            let Some(state) = self
+                .state
+                .personal
+                .iter()
+                .find(|state| state.id == reminder.id)
+            else {
+                continue;
+            };
+            let Some(due_ms) = state.waiting_due_utc_ms else {
+                continue;
+            };
+            if input.now.timestamp_millis() < due_ms && !state.held {
+                continue;
+            }
+            if input.now.timestamp_millis() < due_ms {
+                continue;
+            }
+            let replace = chosen
+                .as_ref()
+                .is_none_or(|(_, chosen_due, _)| due_ms < *chosen_due);
+            if replace {
+                chosen = Some((reminder, due_ms, state.held));
+            }
+        }
+        let (reminder, due_ms, held) = chosen?;
+        let due = DateTime::from_timestamp_millis(due_ms)?;
+        let late = held || input.now.timestamp_millis() - due_ms > LATE_AFTER_MS;
+        Some(PersonalPlay {
+            id: reminder.id.clone(),
+            text: reminder.text.clone(),
+            due_utc_ms: due_ms,
+            due_clock: format_due_clock(due, input.offset),
+            late,
+        })
+    }
+
+    fn finish_personal_play(
+        &mut self,
+        input: &TickInput,
+        play: &PersonalPlay,
+        turned_off: &mut Vec<String>,
+    ) {
+        let Some(reminder) = input.personal.iter().find(|reminder| reminder.id == play.id) else {
+            return;
+        };
+        if let Some(state) = self.personal_state_mut(&play.id) {
+            state.held = false;
+            if reminder.repeat.kind == RepeatKind::Once {
+                state.waiting_due_utc_ms = None;
+            } else {
+                state.waiting_due_utc_ms = next_due_after(reminder, input.now, input.offset)
+                    .map(|due| due.timestamp_millis());
+            }
+        }
+        if reminder.repeat.kind == RepeatKind::Once {
+            turned_off.push(play.id.clone());
+        }
+    }
+
+    fn personal_held_ready(
+        &self,
+        personal: &[PersonalReminder],
+        away: bool,
+        work_running: bool,
+    ) -> bool {
+        if away {
+            return false;
+        }
+        personal.iter().any(|reminder| {
+            if !reminder.enabled {
+                return false;
+            }
+            if work_running && !reminder.show_during_work {
+                return false;
+            }
+            self.state
+                .personal
+                .iter()
+                .any(|state| state.id == reminder.id && state.held)
+        })
+    }
+
+    fn personal_lead(
+        &self,
+        personal: &[PersonalReminder],
+        now: DateTime<Utc>,
+        lead_ms: i64,
+        away: bool,
+        work_running: bool,
+    ) -> bool {
+        if away {
+            return false;
+        }
+        personal.iter().any(|reminder| {
+            if !reminder.enabled {
+                return false;
+            }
+            if work_running && !reminder.show_during_work {
+                return false;
+            }
+            let Some(state) = self
+                .state
+                .personal
+                .iter()
+                .find(|state| state.id == reminder.id)
+            else {
+                return false;
+            };
+            if state.held {
+                return false;
+            }
+            state.waiting_due_utc_ms.is_some_and(|due_ms| {
+                let remaining_ms = due_ms - now.timestamp_millis();
+                remaining_ms > 0 && remaining_ms <= lead_ms
+            })
+        })
+    }
+
+    fn personal_state_mut(&mut self, id: &str) -> Option<&mut PersonalReminderState> {
+        self.state.personal.iter_mut().find(|state| state.id == id)
+    }
+
+    pub fn forget_personal(&mut self, id: &str) {
+        self.state.personal.retain(|state| state.id != id);
     }
 }
 
@@ -418,6 +802,7 @@ pub fn reminder_needs_persist(saved: &ReminderState, current: &ReminderState) ->
         || saved.water_held != current.water_held
         || saved.take_break_held != current.take_break_held
         || saved.held_awaiting_surface != current.held_awaiting_surface
+        || saved.personal != current.personal
         || (saved.take_break_active_ms == 0 && current.take_break_active_ms != 0)
         || (current.take_break_active_ms == 0 && saved.take_break_active_ms != 0)
         || current
@@ -453,6 +838,10 @@ mod tests {
         }
     }
 
+    fn offset() -> FixedOffset {
+        FixedOffset::east_opt(0).unwrap()
+    }
+
     fn input(now: DateTime<Utc>) -> TickInput {
         TickInput {
             now,
@@ -463,6 +852,50 @@ mod tests {
             visit_on_stage: false,
             pomodoro_waiting: false,
             settings: settings(),
+            offset: offset(),
+            personal: Vec::new(),
+        }
+    }
+
+    fn personal_daily(id: &str, text: &str, hour: u32, minute: u32) -> PersonalReminder {
+        PersonalReminder {
+            id: id.into(),
+            text: text.into(),
+            enabled: true,
+            show_during_work: true,
+            hour,
+            minute,
+            repeat: crate::personal::Repeat {
+                kind: RepeatKind::Daily,
+                date: None,
+                days: Vec::new(),
+            },
+        }
+    }
+
+    fn personal_once(id: &str, text: &str, date: &str, hour: u32, minute: u32) -> PersonalReminder {
+        PersonalReminder {
+            id: id.into(),
+            text: text.into(),
+            enabled: true,
+            show_during_work: true,
+            hour,
+            minute,
+            repeat: crate::personal::Repeat {
+                kind: RepeatKind::Once,
+                date: Some(date.into()),
+                days: Vec::new(),
+            },
+        }
+    }
+
+    fn play_personal(result: &TickResult) -> &PersonalPlay {
+        match &result.action {
+            ReminderTick::Play {
+                trigger: TRIGGER_PERSONAL,
+                personal: Some(play),
+            } => play,
+            other => panic!("expected a Personal reminder visit, got {other:?}"),
         }
     }
 
@@ -476,6 +909,7 @@ mod tests {
         let mut result = TickResult {
             action: ReminderTick::None,
             records: Vec::new(),
+            turned_off: Vec::new(),
         };
         for second in 0..=seconds {
             let now = start + ChronoDuration::seconds(second);
@@ -493,7 +927,7 @@ mod tests {
     }
 
     fn play_after_prepare(schedule: &mut ReminderSchedule, tick: TickInput) -> TickResult {
-        let first = schedule.tick(tick);
+        let first = schedule.tick(tick.clone());
         if first.action == ReminderTick::PrepareHeld {
             schedule.tick(TickInput {
                 now: tick.now + ChronoDuration::seconds(1),
@@ -538,7 +972,8 @@ mod tests {
         assert_eq!(
             result.action,
             ReminderTick::Play {
-                trigger: TRIGGER_WATER
+                trigger: TRIGGER_WATER,
+                personal: None,
             }
         );
         assert!(schedule.state().water_next_due_utc_ms.unwrap() > due.timestamp_millis());
@@ -613,7 +1048,8 @@ mod tests {
         assert_eq!(
             played.action,
             ReminderTick::Play {
-                trigger: TRIGGER_WATER
+                trigger: TRIGGER_WATER,
+                personal: None,
             }
         );
         assert!(!schedule.state().water_held);
@@ -648,7 +1084,8 @@ mod tests {
         assert_eq!(
             result.action,
             ReminderTick::Play {
-                trigger: TRIGGER_TAKE_BREAK
+                trigger: TRIGGER_TAKE_BREAK,
+                personal: None,
             }
         );
     }
@@ -771,7 +1208,8 @@ mod tests {
         assert_eq!(
             result.action,
             ReminderTick::Play {
-                trigger: TRIGGER_TAKE_BREAK
+                trigger: TRIGGER_TAKE_BREAK,
+                personal: None,
             }
         );
         assert!(result.records.iter().any(|record| {
@@ -808,7 +1246,8 @@ mod tests {
         assert_eq!(
             played.action,
             ReminderTick::Play {
-                trigger: TRIGGER_WATER
+                trigger: TRIGGER_WATER,
+                personal: None,
             }
         );
     }
@@ -840,7 +1279,8 @@ mod tests {
         assert_eq!(
             played.action,
             ReminderTick::Play {
-                trigger: TRIGGER_WATER
+                trigger: TRIGGER_WATER,
+                personal: None,
             }
         );
     }
@@ -855,6 +1295,7 @@ mod tests {
         let mut result = TickResult {
             action: ReminderTick::None,
             records: Vec::new(),
+            turned_off: Vec::new(),
         };
         for second in 0..=60 {
             let now = start + ChronoDuration::seconds(second);
@@ -868,7 +1309,8 @@ mod tests {
         assert_eq!(
             result.action,
             ReminderTick::Play {
-                trigger: TRIGGER_TAKE_BREAK
+                trigger: TRIGGER_TAKE_BREAK,
+                personal: None,
             }
         );
     }
@@ -930,7 +1372,8 @@ mod tests {
         assert_ne!(
             played.action,
             ReminderTick::Play {
-                trigger: TRIGGER_TAKE_BREAK
+                trigger: TRIGGER_TAKE_BREAK,
+                personal: None,
             }
         );
     }
@@ -952,6 +1395,7 @@ mod tests {
             false,
             false,
             false,
+            &[],
         ));
         assert!(!schedule.wants_surface_lead(
             &custom,
@@ -960,6 +1404,7 @@ mod tests {
             false,
             false,
             true,
+            &[],
         ));
     }
 
@@ -1006,8 +1451,467 @@ mod tests {
         assert_eq!(
             result.action,
             ReminderTick::Play {
-                trigger: TRIGGER_WATER
+                trigger: TRIGGER_WATER,
+                personal: None,
             }
         );
+    }
+
+    #[test]
+    fn version_1_state_keeps_water_clock_and_take_a_break_count() {
+        let saved = ReminderState {
+            schema_version: 1,
+            water_next_due_utc_ms: Some(1_766_200_000_000),
+            take_break_active_ms: 45_000,
+            water_held: true,
+            take_break_held: false,
+            last_tick_utc_ms: Some(1_766_199_000_000),
+            held_awaiting_surface: false,
+            personal: Vec::new(),
+        };
+        let migrated = saved.validated_or_default();
+        assert_eq!(migrated.schema_version, 2);
+        assert_eq!(migrated.water_next_due_utc_ms, Some(1_766_200_000_000));
+        assert_eq!(migrated.take_break_active_ms, 45_000);
+        assert!(migrated.water_held);
+        assert!(migrated.personal.is_empty());
+        let schedule = ReminderSchedule::from_saved(ReminderState {
+            schema_version: 1,
+            water_next_due_utc_ms: Some(1_766_200_000_000),
+            take_break_active_ms: 45_000,
+            water_held: false,
+            take_break_held: false,
+            last_tick_utc_ms: Some(1_766_199_000_000),
+            held_awaiting_surface: false,
+            personal: Vec::new(),
+        });
+        assert_eq!(schedule.state().water_next_due_utc_ms, Some(1_766_200_000_000));
+        assert_eq!(schedule.state().take_break_active_ms, 45_000);
+    }
+
+    fn tick_personal(
+        schedule: &mut ReminderSchedule,
+        now: DateTime<Utc>,
+        personal: Vec<PersonalReminder>,
+        custom: ReminderSettings,
+    ) -> TickResult {
+        schedule.tick(TickInput {
+            now,
+            settings: custom,
+            personal,
+            ..input(now)
+        })
+    }
+
+    fn tick_personal_seconds(
+        schedule: &mut ReminderSchedule,
+        start: DateTime<Utc>,
+        seconds: i64,
+        personal: Vec<PersonalReminder>,
+        custom: ReminderSettings,
+    ) -> TickResult {
+        let mut result = TickResult {
+            action: ReminderTick::None,
+            records: Vec::new(),
+            turned_off: Vec::new(),
+        };
+        for second in 0..=seconds {
+            let now = start + ChronoDuration::seconds(second);
+            result = tick_personal(schedule, now, personal.clone(), custom);
+            if matches!(
+                result.action,
+                ReminderTick::Play { .. } | ReminderTick::PrepareHeld
+            ) {
+                return result;
+            }
+        }
+        result
+    }
+
+    fn quiet_settings() -> ReminderSettings {
+        let mut custom = settings();
+        custom.water_enabled = false;
+        custom.break_enabled = false;
+        custom
+    }
+
+    #[test]
+    fn a_personal_reminder_plays_at_its_local_time() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_daily("mom", "Call mom", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let result = tick_personal_seconds(
+            &mut schedule,
+            start + ChronoDuration::seconds(1),
+            60,
+            vec![reminder],
+            quiet_settings(),
+        );
+        let play = play_personal(&result);
+        assert_eq!(play.text, "Call mom");
+        assert!(!play.late);
+    }
+
+    #[test]
+    fn a_due_time_passed_during_sleep_or_a_quit_still_holds_one_visit() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_daily("mom", "Call mom", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let later = utc(10, 10, 0);
+        let held = tick_personal(
+            &mut schedule,
+            later,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        assert_eq!(held.action, ReminderTick::PrepareHeld);
+        let played = tick_personal(
+            &mut schedule,
+            later + ChronoDuration::seconds(1),
+            vec![reminder],
+            quiet_settings(),
+        );
+        let play = play_personal(&played);
+        assert!(play.late);
+        assert_eq!(play.due_clock, "10:01 AM");
+    }
+
+    #[test]
+    fn later_occurrences_while_held_merge_and_keep_the_latest_due_time() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_daily("mom", "Call mom", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        tick_personal_seconds(
+            &mut schedule,
+            start + ChronoDuration::seconds(1),
+            58,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let due = utc(10, 1, 0);
+        schedule.tick(TickInput {
+            now: due,
+            since_last_input: Some(Duration::from_secs(5 * 60)),
+            settings: quiet_settings(),
+            personal: vec![reminder.clone()],
+            ..input(due)
+        });
+        assert!(schedule.state().personal[0].held);
+        let next_day = due + ChronoDuration::days(1);
+        let merged = schedule.tick(TickInput {
+            now: next_day,
+            since_last_input: Some(Duration::from_secs(5 * 60)),
+            settings: quiet_settings(),
+            personal: vec![reminder.clone()],
+            ..input(next_day)
+        });
+        assert!(merged.records.iter().any(|record| {
+            record.trigger == TRIGGER_PERSONAL && record.outcome == VisitOutcome::Merged
+        }));
+        let back = next_day + ChronoDuration::seconds(5);
+        let prepared = tick_personal(
+            &mut schedule,
+            back,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        assert_eq!(prepared.action, ReminderTick::PrepareHeld);
+        let played = tick_personal(
+            &mut schedule,
+            back + ChronoDuration::seconds(1),
+            vec![reminder],
+            quiet_settings(),
+        );
+        let play = play_personal(&played);
+        assert_eq!(play.due_utc_ms, next_day.timestamp_millis());
+        assert!(play.late);
+    }
+
+    #[test]
+    fn snooze_drops_a_personal_reminder_and_a_repeat_moves_on() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_daily("mom", "Call mom", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        tick_personal_seconds(
+            &mut schedule,
+            start + ChronoDuration::seconds(1),
+            58,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let due = utc(10, 1, 0);
+        let dropped = schedule.tick(TickInput {
+            now: due,
+            settings: quiet_settings(),
+            snoozed: true,
+            personal: vec![reminder.clone()],
+            ..input(due)
+        });
+        assert_eq!(dropped.action, ReminderTick::None);
+        assert!(dropped.records.iter().any(|record| {
+            record.trigger == TRIGGER_PERSONAL && record.outcome == VisitOutcome::Dropped
+        }));
+        let after = tick_personal(
+            &mut schedule,
+            due + ChronoDuration::seconds(1),
+            vec![reminder],
+            quiet_settings(),
+        );
+        assert_eq!(after.action, ReminderTick::None);
+        assert!(schedule.state().personal[0].waiting_due_utc_ms.unwrap() > due.timestamp_millis());
+    }
+
+    #[test]
+    fn show_during_work_off_waits_until_work_ends() {
+        let mut schedule = ReminderSchedule::new();
+        let mut reminder = personal_daily("mom", "Call mom", 10, 1);
+        reminder.show_during_work = false;
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        tick_personal_seconds(
+            &mut schedule,
+            start + ChronoDuration::seconds(1),
+            58,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let due = utc(10, 1, 0);
+        let waiting = schedule.tick(TickInput {
+            now: due,
+            settings: quiet_settings(),
+            work_running: true,
+            personal: vec![reminder.clone()],
+            ..input(due)
+        });
+        assert_eq!(waiting.action, ReminderTick::None);
+        assert!(schedule.state().personal[0].held);
+        let ended = due + ChronoDuration::seconds(5);
+        let prepared = tick_personal(
+            &mut schedule,
+            ended,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        assert_eq!(prepared.action, ReminderTick::PrepareHeld);
+        let played = tick_personal(
+            &mut schedule,
+            ended + ChronoDuration::seconds(1),
+            vec![reminder],
+            quiet_settings(),
+        );
+        play_personal(&played);
+    }
+
+    #[test]
+    fn show_during_work_on_plays_during_work() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_daily("standup", "Standup", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let mut result = TickResult {
+            action: ReminderTick::None,
+            records: Vec::new(),
+            turned_off: Vec::new(),
+        };
+        for second in 1..=60 {
+            let now = start + ChronoDuration::seconds(second);
+            result = schedule.tick(TickInput {
+                now,
+                settings: quiet_settings(),
+                work_running: true,
+                personal: vec![reminder.clone()],
+                ..input(now)
+            });
+        }
+        play_personal(&result);
+    }
+
+    #[test]
+    fn a_personal_reminder_due_with_water_plays_and_water_is_replaced() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_daily("mom", "Call mom", 10, 1);
+        let mut custom = settings();
+        custom.water_minutes = 1;
+        custom.break_enabled = false;
+        let start = utc(10, 0, 0);
+        schedule.tick(TickInput {
+            settings: custom,
+            personal: vec![reminder.clone()],
+            ..input(start)
+        });
+        let result = tick_personal_seconds(
+            &mut schedule,
+            start + ChronoDuration::seconds(1),
+            60,
+            vec![reminder],
+            custom,
+        );
+        play_personal(&result);
+        assert!(result.records.iter().any(|record| {
+            record.trigger == TRIGGER_WATER && record.outcome == VisitOutcome::Replaced
+        }));
+    }
+
+    #[test]
+    fn two_personal_reminders_due_together_play_earliest_first() {
+        let mut schedule = ReminderSchedule::new();
+        let early = personal_daily("a", "First", 10, 1);
+        let late = personal_daily("b", "Second", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![early.clone(), late.clone()],
+            quiet_settings(),
+        );
+        let due = utc(10, 1, 0);
+        let first = tick_personal_seconds(
+            &mut schedule,
+            start + ChronoDuration::seconds(1),
+            60,
+            vec![early.clone(), late.clone()],
+            quiet_settings(),
+        );
+        assert_eq!(play_personal(&first).text, "First");
+        let blocked = schedule.tick(TickInput {
+            now: due + ChronoDuration::seconds(1),
+            settings: quiet_settings(),
+            visit_on_stage: true,
+            personal: vec![early.clone(), late.clone()],
+            ..input(due)
+        });
+        assert_eq!(blocked.action, ReminderTick::None);
+        let second = tick_personal(
+            &mut schedule,
+            due + ChronoDuration::seconds(2),
+            vec![early, late],
+            quiet_settings(),
+        );
+        assert_eq!(play_personal(&second).text, "Second");
+    }
+
+    #[test]
+    fn a_one_time_reminder_turns_itself_off_after_its_visit() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_once("once", "Tax filing", "2026-12-19", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let played = tick_personal_seconds(
+            &mut schedule,
+            start + ChronoDuration::seconds(1),
+            60,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        play_personal(&played);
+        assert_eq!(played.turned_off, vec!["once".to_string()]);
+        let due = utc(10, 1, 0);
+        let mut off = reminder;
+        off.enabled = false;
+        let after = tick_personal(
+            &mut schedule,
+            due + ChronoDuration::seconds(1),
+            vec![off],
+            quiet_settings(),
+        );
+        assert_eq!(after.action, ReminderTick::None);
+    }
+
+    #[test]
+    fn a_waiting_pomodoro_completion_goes_before_a_personal_reminder() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_daily("mom", "Call mom", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let due = utc(10, 1, 0);
+        tick_personal_seconds(
+            &mut schedule,
+            start + ChronoDuration::seconds(1),
+            58,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let waiting = schedule.tick(TickInput {
+            now: due,
+            settings: quiet_settings(),
+            pomodoro_waiting: true,
+            personal: vec![reminder.clone()],
+            ..input(due)
+        });
+        assert_eq!(waiting.action, ReminderTick::None);
+        let played = tick_personal(
+            &mut schedule,
+            due + ChronoDuration::seconds(1),
+            vec![reminder],
+            quiet_settings(),
+        );
+        play_personal(&played);
+    }
+
+    #[test]
+    fn a_personal_reminder_wants_the_surface_in_the_last_two_seconds() {
+        let mut schedule = ReminderSchedule::new();
+        let reminder = personal_daily("mom", "Call mom", 10, 1);
+        let start = utc(10, 0, 0);
+        tick_personal(
+            &mut schedule,
+            start,
+            vec![reminder.clone()],
+            quiet_settings(),
+        );
+        let lead_at = utc(10, 0, 59);
+        assert!(schedule.wants_surface_lead(
+            &quiet_settings(),
+            lead_at,
+            ChronoDuration::seconds(2),
+            false,
+            false,
+            false,
+            &[reminder],
+        ));
     }
 }

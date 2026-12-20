@@ -74,6 +74,15 @@ describe("sceneFor", () => {
     ).toBe(true);
   });
 
+  test("uses a Personal reminder opener from the Line catalog", () => {
+    expect(
+      sceneFor("reminder.personal", fox, "right").some(
+        (action) =>
+          action.type === "speak" && action.text === "Psst, one thing:",
+      ),
+    ).toBe(true);
+  });
+
   test("uses a quiet aside for a random visit", () => {
     const scene = sceneFor("random.appearance", fox, "right");
     expect(

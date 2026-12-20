@@ -20,6 +20,7 @@ fn trigger_label(trigger: &str) -> &'static str {
         "random.appearance" => "a random visit",
         "reminder.water" => "a water Reminder",
         "reminder.take_break" => "a take-a-break Reminder",
+        "reminder.personal" => "a Personal reminder",
         _ => "A trigger",
     }
 }
@@ -80,6 +81,14 @@ pub enum TerminalEffect {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ReminderPayload {
+    pub text: String,
+    pub due: String,
+    pub late: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppearanceStart {
     pub appearance_id: String,
     pub character_id: String,
@@ -88,6 +97,8 @@ pub struct AppearanceStart {
     pub long_work: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<AppearancePreview>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reminder: Option<ReminderPayload>,
 }
 
 /// A visit drawn from the Settings form, before that Character is saved.
@@ -175,6 +186,7 @@ pub struct AppearanceSession {
     count_random: bool,
     long_work: bool,
     preview: Option<AppearancePreview>,
+    reminder: Option<ReminderPayload>,
     next_seq: u64,
 }
 
@@ -201,6 +213,7 @@ impl AppearanceSession {
             count_random: false,
             long_work: false,
             preview: None,
+            reminder: None,
             next_seq: 0,
         }
     }
@@ -314,6 +327,27 @@ impl AppearanceSession {
         count_random: bool,
         long_work: bool,
     ) -> Option<BegunVisit> {
+        self.begin_visit_with_reminder(
+            trigger,
+            stage,
+            character_id,
+            now,
+            count_random,
+            long_work,
+            None,
+        )
+    }
+
+    pub fn begin_visit_with_reminder(
+        &mut self,
+        trigger: &str,
+        stage: Stage,
+        character_id: &str,
+        now: Instant,
+        count_random: bool,
+        long_work: bool,
+        reminder: Option<ReminderPayload>,
+    ) -> Option<BegunVisit> {
         self.begin_with(
             trigger,
             stage,
@@ -322,6 +356,7 @@ impl AppearanceSession {
             count_random,
             long_work,
             None,
+            reminder,
         )
     }
 
@@ -343,6 +378,7 @@ impl AppearanceSession {
             count_random,
             long_work,
             Some(preview),
+            None,
         )
     }
 
@@ -355,6 +391,7 @@ impl AppearanceSession {
         count_random: bool,
         long_work: bool,
         preview: Option<AppearancePreview>,
+        reminder: Option<ReminderPayload>,
     ) -> Option<BegunVisit> {
         if self.phase != Phase::Idle {
             return None;
@@ -375,6 +412,7 @@ impl AppearanceSession {
         self.count_random = count_random;
         self.long_work = long_work;
         self.preview = preview.clone();
+        self.reminder = reminder.clone();
 
         let start = AppearanceStart {
             appearance_id,
@@ -383,6 +421,7 @@ impl AppearanceSession {
             stage,
             long_work: self.long_work,
             preview,
+            reminder,
         };
         let emit_now = self.overlay_ready;
         Some(BegunVisit { start, emit_now })
@@ -461,6 +500,7 @@ impl AppearanceSession {
             stage: self.stage?,
             long_work: self.long_work,
             preview: self.preview.clone(),
+            reminder: self.reminder.clone(),
         })
     }
 
@@ -498,6 +538,7 @@ impl AppearanceSession {
         self.count_random = false;
         self.long_work = false;
         self.preview = None;
+        self.reminder = None;
 
         Some(AppearanceStart {
             appearance_id,
@@ -506,6 +547,7 @@ impl AppearanceSession {
             stage,
             long_work: false,
             preview: None,
+            reminder: None,
         })
     }
 
@@ -556,6 +598,7 @@ impl AppearanceSession {
         self.count_random = false;
         self.long_work = false;
         self.preview = None;
+        self.reminder = None;
     }
 }
 
@@ -619,10 +662,12 @@ mod tests {
             stage: Stage::BottomRight,
             long_work: false,
             preview: None,
+            reminder: None,
         })
         .unwrap();
         assert_eq!(json["stage"], "bottomRight");
         assert!(json.get("preview").is_none());
+        assert!(json.get("reminder").is_none());
     }
 
     #[test]

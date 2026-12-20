@@ -4,10 +4,15 @@ import {
   selectVisitVariant,
   type CharacterManifest,
   type PlayCounts,
-  type SceneDialogueKey,
   type VisitVariant,
 } from "../character/manifest";
-import { LINE_CATALOG, lineForVisit, type CatalogAddition, type DialogueLines } from "./lines";
+import {
+  LINE_CATALOG,
+  lineForVisit,
+  type CatalogAddition,
+  type DialogueLines,
+  type LineCatalogKey,
+} from "./lines";
 import { sceneDirectionFromStage } from "./stage";
 import type { SceneAction, SceneDirection } from "./types";
 
@@ -18,17 +23,18 @@ export const SCENE_DIALOGUE = {
   aside: LINE_CATALOG.aside.lines[0],
   water: LINE_CATALOG.water.lines[0],
   takeBreak: LINE_CATALOG.takeBreak.lines[0],
-} as const satisfies Record<SceneDialogueKey, string>;
+  personalReminder: LINE_CATALOG.personalReminder.lines[0],
+} as const satisfies Record<LineCatalogKey, string>;
 
 export type LineChoice = {
   longWork?: boolean;
   avoid?: string | null;
   random?: () => number;
-  catalog?: Record<SceneDialogueKey, DialogueLines>;
+  catalog?: Record<LineCatalogKey, DialogueLines>;
   additions?: readonly CatalogAddition[];
 };
 
-export function dialogueKeyFor(trigger: string): SceneDialogueKey {
+export function dialogueKeyFor(trigger: string): LineCatalogKey {
   if (trigger === "pomodoro.work_completed") {
     return "workComplete";
   }
@@ -43,6 +49,9 @@ export function dialogueKeyFor(trigger: string): SceneDialogueKey {
   }
   if (trigger === "reminder.take_break") {
     return "takeBreak";
+  }
+  if (trigger === "reminder.personal") {
+    return "personalReminder";
   }
   return "testAppearance";
 }
@@ -65,7 +74,7 @@ export function sceneFor(
 
 export function lineFor(
   manifest: CharacterManifest,
-  key: SceneDialogueKey,
+  key: LineCatalogKey,
   options: LineChoice = {},
 ): string {
   return lineForVisit(manifest, key, options);

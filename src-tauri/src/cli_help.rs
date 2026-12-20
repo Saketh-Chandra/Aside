@@ -132,6 +132,11 @@ const GROUPS: &[Group] = &[
                 args: "",
                 about: "List Recent visits from the last seven days",
             },
+            Entry {
+                verb: "reminder",
+                args: "list|add|edit|on|off|remove",
+                about: "List or change Personal reminders",
+            },
         ],
     },
     Group {
@@ -352,6 +357,7 @@ const PAGES: &[Page] = &[
                     ("aside", "A random visit"),
                     ("water", "A water Reminder"),
                     ("takeBreak", "A take-a-break Reminder"),
+                    ("personalReminder", "A Personal reminder opener"),
                 ],
             ),
             (
@@ -370,6 +376,33 @@ const PAGES: &[Page] = &[
         about: "List Recent visits from the last seven days, newest first: time, Trigger, Visit outcome, and reason.",
         sections: &[],
         examples: &[("Read Recent visits", &["aside recent-visits --json"])],
+    },
+    Page {
+        verb: "reminder",
+        usage: &[
+            "aside reminder list",
+            "aside reminder add <text> --at HH:MM --once YYYY-MM-DD|--daily|--weekdays|--weekly mon,wed [--no-work]",
+            "aside reminder edit <id> <text> --at HH:MM --once YYYY-MM-DD|--daily|--weekdays|--weekly mon,wed [--no-work]",
+            "aside reminder on <id>",
+            "aside reminder off <id>",
+            "aside reminder remove <id>",
+        ],
+        about: "List Personal reminders, or add, edit, turn on or off, and remove one. aside cannot fire a Personal reminder.",
+        sections: &[(
+            "Flags",
+            &[
+                ("--at HH:MM", "Local time"),
+                ("--once YYYY-MM-DD", "Once on that date"),
+                ("--daily", "Every day"),
+                ("--weekdays", "Monday through Friday"),
+                ("--weekly mon,wed", "On the named days"),
+                ("--no-work", "Wait until Work ends"),
+            ],
+        )],
+        examples: &[(
+            "Call mom every Sunday at 6",
+            &["aside reminder add \"Call mom\" --at 18:00 --weekly sun --json"],
+        )],
     },
     Page {
         verb: "diagnostic-log",

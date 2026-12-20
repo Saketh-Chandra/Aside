@@ -14,6 +14,7 @@ import {
 } from "./ipc";
 import { CharactersSection } from "./CharactersSection";
 import { LineCatalogSection } from "./LineCatalogSection";
+import { PersonalRemindersSection } from "./PersonalRemindersSection";
 import { timerSnapshotSchema, type TimerSnapshot } from "./schema";
 import { characterInventorySchema, type CharacterInventory } from "./characters";
 import { messageOf } from "./errors";
@@ -63,6 +64,7 @@ const TRIGGER_KIND: Record<string, string> = {
   "random.appearance": "Random schedule",
   "reminder.water": "Water",
   "reminder.take_break": "Take-a-break",
+  "reminder.personal": "Personal reminder",
 };
 
 const OUTCOME_LABEL: Record<RecentVisit["outcome"], string> = {
@@ -412,6 +414,7 @@ export function SettingsApp() {
                   onChange={(awayMinutes) => setForm((current) => ({ ...current, awayMinutes }))}
                 />
               </section>
+              <PersonalRemindersSection onError={setError} />
             </>
           ) : null}
 
@@ -433,7 +436,7 @@ export function SettingsApp() {
                       className="rounded-2xl border border-border bg-card px-4 py-3 text-sm"
                     >
                       <p>
-                        {formatVisitTime(visit.atUtcMs)} · {TRIGGER_KIND[visit.trigger] ?? visit.trigger}
+                        {formatVisitTime(visit.atUtcMs)} · {visit.label ?? TRIGGER_KIND[visit.trigger] ?? visit.trigger}
                       </p>
                       <p className="mt-1 text-muted-foreground">
                         {OUTCOME_LABEL[visit.outcome]} · {visit.reason}

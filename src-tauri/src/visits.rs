@@ -31,6 +31,8 @@ pub struct RecentVisit {
     pub trigger: String,
     pub outcome: VisitOutcome,
     pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +56,24 @@ pub fn recent_visits_path(data_dir: &Path) -> std::path::PathBuf {
 }
 
 pub fn record(data_dir: &Path, trigger: &str, outcome: VisitOutcome, reason: &str) {
-    record_at(data_dir, Utc::now().timestamp_millis(), trigger, outcome, reason);
+    record_labeled(data_dir, trigger, outcome, reason, None);
+}
+
+pub fn record_labeled(
+    data_dir: &Path,
+    trigger: &str,
+    outcome: VisitOutcome,
+    reason: &str,
+    label: Option<&str>,
+) {
+    record_at_labeled(
+        data_dir,
+        Utc::now().timestamp_millis(),
+        trigger,
+        outcome,
+        reason,
+        label,
+    );
 }
 
 pub fn record_at(
@@ -64,12 +83,24 @@ pub fn record_at(
     outcome: VisitOutcome,
     reason: &str,
 ) {
+    record_at_labeled(data_dir, at_utc_ms, trigger, outcome, reason, None);
+}
+
+fn record_at_labeled(
+    data_dir: &Path,
+    at_utc_ms: i64,
+    trigger: &str,
+    outcome: VisitOutcome,
+    reason: &str,
+    label: Option<&str>,
+) {
     let mut file = load(data_dir);
     file.visits.push(RecentVisit {
         at_utc_ms,
         trigger: trigger.to_string(),
         outcome,
         reason: reason.to_string(),
+        label: label.map(str::to_string),
     });
     prune(&mut file, at_utc_ms);
     if let Err(error) = persist::write_json(&recent_visits_path(data_dir), &file) {
@@ -136,6 +167,43 @@ mod tests {
         assert_eq!(visits[0].trigger, "reminder.water");
         assert_eq!(visits[0].outcome, VisitOutcome::Dropped);
         assert_eq!(visits[1].outcome, VisitOutcome::Presented);
+    }
+
+    #[test]
+    fn a_personal_reminder_row_keeps_its_text_and_old_rows_still_load() {
+        let dir = unique_dir();
+        let now = Utc::now().timestamp_millis();
+        record_at_labeled(
+            &dir,
+            now,
+            "reminder.personal",
+            VisitOutcome::Presented,
+            "The Character reached the Stage.",
+            Some("Call mom"),
+        );
+        let visits = list(&dir);
+        assert_eq!(visits[0].label.as_deref(), Some("Call mom"));
+
+        let path = recent_visits_path(&dir);
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{
+              "schemaVersion": 1,
+              "visits": [{{
+                "atUtcMs": {now},
+                "trigger": "reminder.water",
+                "outcome": "dropped",
+                "reason": "Snooze was on."
+              }}]
+            }}"#
+            ),
+        )
+        .unwrap();
+        let loaded = list(&dir);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].trigger, "reminder.water");
+        assert_eq!(loaded[0].label, None);
     }
 
     #[test]

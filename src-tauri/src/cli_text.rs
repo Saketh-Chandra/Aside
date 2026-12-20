@@ -212,6 +212,7 @@ impl Text<'_> {
             "settings" => self.settings(),
             "catalog" => self.catalog(),
             "recent-visits" => self.recent_visits(),
+            "reminder" => self.reminder(),
             "diagnostic-log" => {
                 self.take(&["path"]);
                 self.done("Wrote the diagnostic log.");
@@ -343,6 +344,48 @@ impl Text<'_> {
         }
     }
 
+    fn reminder(&mut self) {
+        self.take(&["reminders", "reminder", "field"]);
+        if self.outcome.get("reminders").is_some() {
+            let reminders = self.list("reminders").to_vec();
+            if reminders.is_empty() {
+                self.done("No Personal reminders yet.");
+                return;
+            }
+            let title = self
+                .style
+                .bold(&format!("{}:", count(reminders.len(), "Personal reminder")));
+            self.line(title);
+            for reminder in &reminders {
+                self.reminder_line(reminder);
+            }
+            return;
+        }
+        if let Some(reminder) = self.outcome.get("reminder").cloned() {
+            self.done("Saved the Personal reminder.");
+            self.reminder_line(&reminder);
+        }
+    }
+
+    fn reminder_line(&mut self, reminder: &Value) {
+        let id = reminder.get("id").and_then(Value::as_str).unwrap_or("");
+        let text = reminder.get("text").and_then(Value::as_str).unwrap_or("");
+        let summary = reminder.get("summary").and_then(Value::as_str).unwrap_or("");
+        let enabled = reminder
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let state = if enabled { "on" } else { "off" };
+        let line = format!(
+            "- {} {} {} ({})",
+            self.name(text),
+            self.style.dim(summary),
+            state,
+            id
+        );
+        self.line(line);
+    }
+
     fn recent_visits(&mut self) {
         self.take(&["visits"]);
         let visits = self.list("visits").to_vec();
@@ -361,6 +404,8 @@ impl Text<'_> {
                 .and_then(local_clock)
                 .unwrap_or_else(|| visit.get("atUtcMs").map(scalar).unwrap_or_default());
             let trigger = visit.get("trigger").and_then(Value::as_str).unwrap_or("");
+            let label = visit.get("label").and_then(Value::as_str).unwrap_or("");
+            let kind = if label.is_empty() { trigger } else { label };
             let outcome = match visit.get("outcome").and_then(Value::as_str).unwrap_or("") {
                 "presented" => "Presented",
                 "missed" => "Missed",
@@ -374,7 +419,7 @@ impl Text<'_> {
             let line = format!(
                 "- {} {} {} {}",
                 self.style.dim(&at),
-                self.name(trigger),
+                self.name(kind),
                 outcome,
                 reason
             );

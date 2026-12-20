@@ -1,18 +1,24 @@
 import type { CharacterManifest, SceneDialogueKey } from "../character/manifest";
 import { SCENE_DIALOGUE_KEYS } from "../character/manifest";
 
+export const LINE_CATALOG_KEYS = [
+  ...SCENE_DIALOGUE_KEYS,
+  "personalReminder",
+] as const;
+export type LineCatalogKey = (typeof LINE_CATALOG_KEYS)[number];
+
 export type DialogueLines = {
   lines: string[];
   longWork?: string[];
 };
 
 export type CatalogAddition = {
-  key: SceneDialogueKey;
+  key: LineCatalogKey;
   text: string;
   longWork: boolean;
 };
 
-export const LINE_CATALOG: Record<SceneDialogueKey, DialogueLines> = {
+export const LINE_CATALOG: Record<LineCatalogKey, DialogueLines> = {
   testAppearance: {
     lines: ["Just checking in.", "Looking in for a moment."],
   },
@@ -55,6 +61,16 @@ export const LINE_CATALOG: Record<SceneDialogueKey, DialogueLines> = {
       "Walk a little. The work will keep.",
     ],
   },
+  personalReminder: {
+    lines: [
+      "Psst, one thing:",
+      "A note you asked me to bring:",
+      "You wanted a reminder:",
+      "This one's from you:",
+      "I have something of yours:",
+      "You asked me to mention this:",
+    ],
+  },
 };
 
 export function dialogueLines(
@@ -76,9 +92,9 @@ export function dialogueLines(
 
 export function mergeCatalog(
   additions: readonly CatalogAddition[],
-): Record<SceneDialogueKey, DialogueLines> {
+): Record<LineCatalogKey, DialogueLines> {
   const catalog = Object.fromEntries(
-    SCENE_DIALOGUE_KEYS.map((key) => [
+    LINE_CATALOG_KEYS.map((key) => [
       key,
       {
         lines: [...LINE_CATALOG[key].lines],
@@ -87,7 +103,7 @@ export function mergeCatalog(
           : undefined,
       },
     ]),
-  ) as Record<SceneDialogueKey, DialogueLines>;
+  ) as Record<LineCatalogKey, DialogueLines>;
 
   for (const addition of additions) {
     if (addition.longWork) {
@@ -123,18 +139,19 @@ export function chooseLine(
 
 export function lineForVisit(
   manifest: CharacterManifest,
-  key: SceneDialogueKey,
+  key: LineCatalogKey,
   options: {
     longWork?: boolean;
     avoid?: string | null;
     random?: () => number;
-    catalog?: Record<SceneDialogueKey, DialogueLines>;
+    catalog?: Record<LineCatalogKey, DialogueLines>;
   } = {},
 ): string {
   const longWork = options.longWork ?? false;
   const random = options.random ?? (() => 0);
   const catalog = options.catalog ?? LINE_CATALOG;
-  const own = dialogueLines(manifest, key);
+  const own =
+    key === "personalReminder" ? null : dialogueLines(manifest, key);
   const lines = own
     ? longWork && own.longWork && own.longWork.length > 0
       ? own.longWork
@@ -143,4 +160,12 @@ export function lineForVisit(
       ? catalog[key].longWork
       : catalog[key].lines;
   return chooseLine(lines, options.avoid ?? null, random);
+}
+
+export function personalReminderBubble(
+  text: string,
+  due: string,
+  late: boolean,
+): string {
+  return late ? `${text} (due ${due})` : text;
 }

@@ -15,8 +15,7 @@ import { loadPackage, manifestFromPreview } from "../character/loadPackage";
 import { runScene } from "../scene/SceneRunner";
 import { sceneFor, dialogueKeyFor } from "../scene/selectScene";
 import { getLineCatalogAdditions } from "../settings/ipc";
-import { mergeCatalog } from "../scene/lines";
-import type { SceneDialogueKey } from "../character/manifest";
+import { mergeCatalog, personalReminderBubble, type LineCatalogKey } from "../scene/lines";
 import { isAbortError } from "../scene/wait";
 import { AppearanceRenderer } from "../three/AppearanceRenderer";
 
@@ -27,7 +26,7 @@ export function useAppearanceRuntime(
   const controllerRef = useRef<CharacterController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const appearanceIdRef = useRef<string | null>(null);
-  const lastLineRef = useRef<Partial<Record<SceneDialogueKey, string>>>({});
+  const lastLineRef = useRef<Partial<Record<LineCatalogKey, string>>>({});
 
   useEffect(() => {
     return () => {
@@ -125,6 +124,14 @@ export function useAppearanceRuntime(
         if (spoken?.type === "speak") {
           lastLineRef.current[key] = spoken.text;
         }
+        const bubble =
+          parsed.data.reminder && trigger === "reminder.personal"
+            ? personalReminderBubble(
+                parsed.data.reminder.text,
+                parsed.data.reminder.due,
+                parsed.data.reminder.late,
+              )
+            : null;
         useAppearanceStore.getState().setPhase("playing");
         useAppearanceStore.getState().setStatus("A character stepped into the scene.");
         await runScene(
@@ -135,7 +142,8 @@ export function useAppearanceRuntime(
               controller.enter(direction, plays, signal),
             land: (signal) => controller.land(signal),
             rest: (plays, signal) => controller.rest(plays, signal),
-            speak: (text, plays, signal) => speak(controller, text, plays, signal),
+            speak: (text, plays, signal) =>
+              speak(controller, bubble ?? text, plays, signal),
             exit: (direction, plays, signal) =>
               controller.exit(direction, plays, signal),
           },
