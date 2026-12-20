@@ -4,28 +4,21 @@
 
 Finish the ADR 0025 hand checks and the ADR 0024 regression on a Windows Cloud Agent, then give the user the combined unsigned-build checklist. The implementation is already in the working tree. Do not reopen [ADR 0025](../adr/0025-personal-reminders.md) or [ADR 0024](../adr/0024-schedules-and-reminders.md). If the code disagrees with either ADR or with the [implement plan](2026-12-20_22-18_personal-reminders-implement.md), stop and ask.
 
-Do not commit or push unless the user asks. `64969bb` (water and take-a-break) is on `dev`. Planning docs for this slice are in `275085d`. The ADR 0025 build itself is **uncommitted**.
+Do not commit or push unless the user asks. `64969bb` (water and take-a-break) is on `dev`. Planning docs for this slice are in `275085d`. The ADR 0025 build is commit `8b718c6` on local `dev`. At handoff time `origin/dev` was still `275085d`, so a cloud clone of `origin/dev` does not contain `8b718c6` until that commit is pushed.
 
 Out of scope stays as in the implement plan: Random schedule onto the base, Scene Studio, onboarding, cold-start miss, SQLite, Package Dialogue keys, and any change to the 2-second first-frame budget.
 
 Vocabulary is in `CONTEXT.md` under **Schedules**.
 
-## Get the uncommitted build onto the cloud machine
+## Get the build onto the cloud machine
 
-`origin/dev` is `275085d`. A fresh clone does **not** contain this slice. Before any cloud check, the working tree from the local PC must be on that machine: commit and push only if the user asks, otherwise copy or otherwise transfer the uncommitted files listed below.
+Confirm `git rev-parse HEAD` is `8b718c6` or a later commit that contains it. If the clone is still at `275085d`, stop and ask the user to push `8b718c6`. Do not reimplement the slice.
 
-Uncommitted product files:
-
-- New: `src-tauri/src/personal.rs`, `src/settings/PersonalRemindersSection.tsx`
-- Rust: `reminder.rs`, `persist.rs`, `lib.rs`, `appearance.rs`, `catalog.rs`, `visits.rs`, `cli.rs`, `cli_help.rs`, `cli_text.rs`, `control.rs`
-- Surface and Settings: `src/App.tsx`, `src/appearance/*`, `src/scene/lines.ts`, `src/scene/selectScene.ts`, `src/settings/SettingsApp.tsx`, `LineCatalogSection.tsx`, `ipc.ts`, `errors.ts`
-- Docs and harness: `Docs/ALPHA.md`, `Docs/architecture/README.md`, `src-tauri/resources/aside-skill/SKILL.md`, `.cursor/agents/command-eval.md`
-
-Leave `.tmp-hand-startup.png` out of any commit. Do not edit `src-tauri/src/random.rs`. Do not add `personalReminder` to `DIALOGUE_KEYS` in `character/validate.rs` or to `src/character/manifest.ts`.
+Do not edit `src-tauri/src/random.rs`. Do not add `personalReminder` to `DIALOGUE_KEYS` in `character/validate.rs` or to `src/character/manifest.ts`.
 
 ## What is already done
 
-The implement plan steps 1 to 7 are in the working tree. After step 7: `cargo test` in `src-tauri` (185 passed), `bun test` (77 passed), `bun run build` passed.
+The implement plan steps 1 to 7 are in `8b718c6`. After step 7: `cargo test` in `src-tauri` (185 passed), `bun test` (77 passed), `bun run build` passed.
 
 Automated coverage already includes the version 1 reminder-state migration, a due time passed during sleep or a quit, merge while held, Snooze drop, Show during Work off, collision with water, two Personal reminders due together, and a one-time reminder turning off.
 
