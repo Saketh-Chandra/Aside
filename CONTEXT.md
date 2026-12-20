@@ -172,6 +172,10 @@ _Avoid_: Trigger source (Pomodoro and the tray are sources too), timer, cron
 A Schedule whose due visit waits while the person is Away, instead of being skipped. Repeats that come due while waiting merge into one visit. Snooze still drops it.
 _Avoid_: notification, alarm, Random schedule
 
+**Personal reminder**:
+A Reminder the person writes: their own short text at a local date and time, once or repeating. The Character speaks a framing line and shows the text exactly; it does not reword it.
+_Avoid_: custom reminder, alarm, event, task, note
+
 **Away**:
 The person has given the computer no keyboard or mouse input for a set number of minutes. Being Away that long also counts as a break.
 _Avoid_: idle (Idle is an Appearance phase), offline, inactive
