@@ -15,7 +15,7 @@ There is no ADR for this CLI. Do not treat these notes as the decision. They are
 - `src-tauri/src/control.rs` — debug listener only (`debug_assertions`). A second debug launch sends one line to the running process. A release build does not listen. A second release launch exits.
 - Visit commands on that listener: `appearance`, `send-away`, `random`, `work-complete`, `break-complete`. They fire a Trigger. They do not move the Pomodoro clock. `import <folder>` and `quit` are also on that listener.
 - Earlier notes that the later public commands stay those five visit names, and that this CLI is not the `aside-character` validator: `Docs/architecture/README.md`, `Docs/handoff/2026-11-20_19-40_phase-4-grill-then-implement.md`, `Docs/handoff/2026-10-21_08-57_phase-3-exit-gate.md`, `Docs/CHARACTER_PACKAGE_FORMAT_1.md`.
-- The unsigned build does not accept those commands. `.cursor/agents/win11-vm.md`.
+- The unsigned build then did not accept those commands.
 
 ## Already settled elsewhere
 

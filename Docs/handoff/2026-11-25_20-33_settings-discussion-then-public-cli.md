@@ -14,7 +14,7 @@ The Settings editor and Test Appearance stay as [ADR 0018](../adr/0018-settings-
 
 1. ADR 0020, including Format `3` and the scene that waits on Plays.
 
-Clean-machine checks stay parked. The Mac artifact is built on a Mac. Do not SSH to remeasure. Do not put the lab password in the repo.
+Clean-machine checks stay parked. The Mac artifact is built on a Mac.
 
 ## Uncommitted, do not discard
 

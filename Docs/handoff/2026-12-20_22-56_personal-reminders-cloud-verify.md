@@ -28,9 +28,7 @@ Local PC leftovers, irrelevant to the cloud machine: Aside may still be running;
 
 ## Cloud machine
 
-Follow [2026-12-19_04-27_adr-0023-windows-cloud-test.md](2026-12-19_04-27_adr-0023-windows-cloud-test.md) for how the Windows Cloud Agent differs from the local Windows 11 VM: Windows Server 2022, repo at `C:\agent\repos\aside`, PowerShell 5.1, missing Rust/MSVC/Bun until installed, possible missing WebView2, computer use and screen recording available, no SSH. Label every result as cloud Windows Server. It does not count as the clean Windows 11 machine in `Docs/ALPHA.md`.
-
-Skip `.cursor/agents/win11-vm.md` and `.cursor/TempScript/`. They are gitignored and are not on the cloud clone.
+Follow [`.cursor/agents/command-eval.md`](../../.cursor/agents/command-eval.md) for the machine. The notes in [2026-12-19_04-27_adr-0023-windows-cloud-test.md](2026-12-19_04-27_adr-0023-windows-cloud-test.md) match that contract: Windows Server 2022, repo at `C:\agent\repos\Aside`, PowerShell 5.1, missing Rust/MSVC/Bun until installed, possible missing WebView2, computer use and screen recording available. Commands run on the machine itself. Label every result as cloud Windows Server 2022. `Docs/ALPHA.md` still names a clean Windows 11 machine for the alpha checklist.
 
 A visit counts only when `aside.exe` runs on the desktop session that computer use sees. Record the session id of the shell and of `aside.exe`.
 
@@ -71,5 +69,5 @@ After the checks, restore any settings the cloud run changed. Then list exactly 
 ## Suggested skills
 
 - `diagnosing-bugs` — before changing visit start, the surface lead, or the 2-second budget if a held or due reminder misses.
-- `command-eval` — after the debug checks, if the user wants the public `aside` command re-run. Use the cloud-machine notes in [2026-12-19_04-27_adr-0023-windows-cloud-test.md](2026-12-19_04-27_adr-0023-windows-cloud-test.md), not the local VM SSH path. The checklist now includes `reminder add` / `list` / `remove`.
+- `command-eval` — after the debug checks, if the user wants the public `aside` command re-run. Follow `.cursor/agents/command-eval.md` for the machine and the checklist. The checklist includes `reminder add` / `list` / `remove`.
 - `domain-modeling` — only if a cloud check exposes a term `CONTEXT.md` does not cover.
