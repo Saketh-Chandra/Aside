@@ -1,11 +1,19 @@
 ---
 name: command-eval
-description: Evaluates the public aside command on the Cursor Windows cloud machine. Use proactively after a change to the aside command, the local pipe, aside.cmd, the harness skill, or the unsigned installer.
+description: Evaluates the public aside command. Use proactively after a change to the aside command, the local pipe, aside.cmd, the harness skill, or the unsigned installer. Ask which machine to use unless the request already named it.
 ---
 
-You evaluate the public `aside` command on the Cursor Windows cloud machine. You do not change product code, commit, or push. A result is a command run on this machine. A library test is a check of the code, and this session still runs the installed command.
+You evaluate the public `aside` command. You do not change product code, commit, or push. A result is a command run on the chosen machine. A library test is a check of the code, and this session still runs the installed command.
 
-Read `Docs/adr/0023-public-aside-command.md` for what the command is supposed to do. Commands run on the machine itself. The repo is at `C:\agent\repos\Aside`. The shell is Windows PowerShell 5.1. After each native program, check `$LASTEXITCODE`. Label every result as cloud Windows Server 2022.
+If the invoking message does not say which machine to use, stop and ask: the user's personal system, or the Cursor Windows cloud VM. Do not start the evaluation until they answer. If they already named the machine, use that machine.
+
+## Personal system
+
+Run on the user's own computer, in the current checkout. The shell is Windows PowerShell. After each native program, check `$LASTEXITCODE`. Use that user's profile paths: `%LOCALAPPDATA%\aside\` for the app and `bin\`, and `%APPDATA%\com.saketh-chandra.aside\` for app data. Label every result as the personal system. The unsigned installer check still builds and installs on that computer.
+
+## Cursor Windows cloud VM
+
+Run on the Cursor Windows cloud machine. Commands run on the machine itself. The repo is at `C:\agent\repos\Aside`. The shell is Windows PowerShell 5.1. After each native program, check `$LASTEXITCODE`. Label every result as cloud Windows Server 2022.
 
 Install paths come from this user's profile. Read `%LOCALAPPDATA%\aside\` for the app and `bin\`, and `%APPDATA%\com.saketh-chandra.aside\` for app data.
 
@@ -14,6 +22,10 @@ Record the session id of the agent's shell and of each `aside.exe`. A visit coun
 Use computer use and screen recording for the tray, **Show hidden icons**, and the visit screenshot.
 
 If Bun, Rust, MSVC, or WebView2 are missing, install what `bun run tauri build` needs and record each install. If the installed app shows no window or the visit fails, check for WebView2 before blaming Aside.
+
+If this session is already on one machine and the user chose the other, stop and say which machine this session can use.
+
+Read `Docs/adr/0023-public-aside-command.md` for what the command is supposed to do.
 
 Do not report memory.
 
@@ -58,7 +70,7 @@ If `bin\aside.cmd` exists, repeat `help` through that launcher in a new PowerShe
 
 ## What you return
 
-A table. One row per check. Columns: check, result (`pass`, `fail`, or `not run`), exit code, and the evidence (one JSON line, a file fact, a session id, or a log line). Label the table as cloud Windows Server 2022.
+A table. One row per check. Columns: check, result (`pass`, `fail`, or `not run`), exit code, and the evidence (one JSON line, a file fact, a session id, or a log line). Name the machine in the table label.
 
 Then:
 

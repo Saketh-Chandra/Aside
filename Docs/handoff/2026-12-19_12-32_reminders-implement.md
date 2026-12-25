@@ -88,7 +88,7 @@ New `src-tauri/src/reminder.rs`. Pure state and rules, unit-tested the way `rand
 
 - `cargo test` in `src-tauri`, `bun test`, and the TypeScript build.
 - By hand on this PC with a debug build: set water to 1 minute and Away to 1 minute. Let water come, then step away for over a minute, come back, and see one held visit. Snooze through a due visit and see Dropped in Recent visits. Start Pomodoro Work and confirm take-a-break stays silent.
-- Then hand the unsigned build to the `command-eval` subagent. It follows `.cursor/agents/command-eval.md` on the Cursor Windows cloud machine.
+- Then hand the unsigned build to the `command-eval` subagent. It follows `.cursor/agents/command-eval.md`, and asks which machine to use unless the request already named it.
 - macOS: the activity call has to be checked on a real Mac before the Mac build ships. If it needs a permission prompt, stop and ask. Do not add the prompt.
 
 ## Suggested skills

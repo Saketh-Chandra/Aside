@@ -37,5 +37,5 @@ The CLI is part of the app and ships on the same version. One harness-neutral sk
 - A release build now listens for commands. The single-instance rule stays: a second launch with no command exits.
 - A prototype must confirm that the windowed `aside.exe` returns output and exit codes through `aside.cmd`. If it does not, Windows ships a second, console program at `bin\aside.exe` instead of the launchers. The command name, the skill, and the outcome format do not change.
 - `appearance`, `send-away`, `import <folder>`, and `quit` keep their names. The build session names the rest.
-- `.cursor/agents/command-eval.md` checks the public `aside` command on the Cursor Windows cloud machine. `CHARACTER_PACKAGE_FORMAT_1.md` named a future `aside-character` CLI. Import and check now go through `aside`.
+- `.cursor/agents/command-eval.md` checks the public `aside` command. Ask whether to run on the personal system or the Cursor Windows cloud VM unless the request already named the machine. `CHARACTER_PACKAGE_FORMAT_1.md` named a future `aside-character` CLI. Import and check now go through `aside`.
 - A Trigger that means "an app asked for a visit," with its own Dialogue key, is later work. Until then, a harness's `appearance` is the same Trigger as the tray's **Make an appearance**.

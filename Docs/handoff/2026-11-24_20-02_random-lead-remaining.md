@@ -48,4 +48,4 @@ Do not restart these.
 - Do not call `grilling` or `grill-with-docs` at the start. The rule is already chosen.
 - `domain-modeling` — if a glossary term or a further ADR edit comes up. Call it before editing `CONTEXT.md`. No new term was resolved this session.
 - `diagnosing-bugs` — if a visit, the prepare lead, or a Missed Appearance misbehaves. Call it before changing runtime code.
-- If the user asks to measure again, run the unsigned build on the Cursor Windows cloud machine.
+- If the user asks to measure again, ask whether to run on the personal system or the Cursor Windows cloud VM, unless they already named the machine.
