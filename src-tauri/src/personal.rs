@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use chrono::{
-    DateTime, Datelike, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone,
+    DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone,
     Timelike, Utc, Weekday,
 };
 use serde::{Deserialize, Serialize};
@@ -125,11 +125,6 @@ impl std::fmt::Display for FieldError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.message)
     }
-}
-
-/// Current local offset from UTC. Tests pass a fixed offset instead.
-pub fn local_offset() -> FixedOffset {
-    *Local::now().offset()
 }
 
 pub fn to_local(utc: DateTime<Utc>, offset: FixedOffset) -> DateTime<FixedOffset> {

@@ -173,7 +173,7 @@ A Schedule whose due visit waits while the person is Away, instead of being skip
 _Avoid_: notification, alarm, Random schedule
 
 **Personal reminder**:
-A Reminder the person writes: their own short text at a local date and time, once or repeating. The Character speaks a framing line and shows the text exactly; it does not reword it.
+A Reminder the person writes: their own short text at a local date and time, once or repeating. The Character speaks a framing line first, then shows the text exactly; it does not reword it.
 _Avoid_: custom reminder, alarm, event, task, note
 
 **Away**:

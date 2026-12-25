@@ -318,26 +318,6 @@ impl AppearanceSession {
         LeadAction::Leave
     }
 
-    pub fn begin_visit(
-        &mut self,
-        trigger: &str,
-        stage: Stage,
-        character_id: &str,
-        now: Instant,
-        count_random: bool,
-        long_work: bool,
-    ) -> Option<BegunVisit> {
-        self.begin_visit_with_reminder(
-            trigger,
-            stage,
-            character_id,
-            now,
-            count_random,
-            long_work,
-            None,
-        )
-    }
-
     pub fn begin_visit_with_reminder(
         &mut self,
         trigger: &str,
@@ -818,23 +798,25 @@ mod tests {
         assert!(session.surface_required());
 
         let begun = session
-            .begin_visit(
+            .begin_visit_with_reminder(
                 "random.appearance",
                 Stage::Right,
                 TEST_CHARACTER_ID,
                 inside,
                 false,
                 false,
+                None,
             )
             .expect("first visit");
         assert!(session
-            .begin_visit(
+            .begin_visit_with_reminder(
                 "tray.test",
                 Stage::Left,
                 TEST_CHARACTER_ID,
                 inside,
                 false,
-                false
+                false,
+                None,
             )
             .is_none());
         assert_eq!(
@@ -951,13 +933,14 @@ mod tests {
 
         let mut session = AppearanceSession::new();
         let begun = session
-            .begin_visit(
+            .begin_visit_with_reminder(
                 kind.trigger(),
                 Stage::Right,
                 TEST_CHARACTER_ID,
                 finished,
                 false,
                 false,
+                None,
             )
             .unwrap();
         assert!(session.surface_required());
@@ -1002,13 +985,14 @@ mod tests {
 
         let mut late = AppearanceSession::new();
         let tray = late
-            .begin_visit(
+            .begin_visit_with_reminder(
                 crate::pomodoro::TRIGGER_TRAY_TEST,
                 Stage::Right,
                 TEST_CHARACTER_ID,
                 finished,
                 false,
                 false,
+                None,
             )
             .unwrap();
         let late_frame =
@@ -1070,13 +1054,14 @@ mod tests {
         let started = Instant::now();
         let mut session = AppearanceSession::new();
         let begun = session
-            .begin_visit(
+            .begin_visit_with_reminder(
                 TRIGGER_RANDOM,
                 Stage::Left,
                 TEST_CHARACTER_ID,
                 started,
                 true,
                 false,
+                None,
             )
             .unwrap();
         schedule.accept_due(&settings, due, offset);
@@ -1091,13 +1076,14 @@ mod tests {
 
         let mut shown = AppearanceSession::new();
         let shown_visit = shown
-            .begin_visit(
+            .begin_visit_with_reminder(
                 TRIGGER_RANDOM,
                 Stage::Right,
                 TEST_CHARACTER_ID,
                 started,
                 true,
                 false,
+                None,
             )
             .unwrap();
         let presented = shown.note_first_frame(
@@ -1122,13 +1108,14 @@ mod tests {
         let started = Instant::now();
         let mut session = AppearanceSession::new();
         let begun = session
-            .begin_visit(
+            .begin_visit_with_reminder(
                 "tray.test",
                 Stage::Right,
                 TEST_CHARACTER_ID,
                 started,
                 false,
                 false,
+                None,
             )
             .unwrap();
         let presented = session.note_first_frame(
@@ -1162,13 +1149,14 @@ mod tests {
         ] {
             let mut session = AppearanceSession::new();
             let begun = session
-                .begin_visit(
+                .begin_visit_with_reminder(
                     "tray.test",
                     Stage::Right,
                     TEST_CHARACTER_ID,
                     Instant::now(),
                     false,
                     false,
+                    None,
                 )
                 .unwrap();
             assert!(session.surface_required());

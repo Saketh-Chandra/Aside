@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { packageFromData } from "../character/manifest";
-import { chooseLine, lineForVisit, LINE_CATALOG, mergeCatalog } from "./lines";
+import {
+  chooseLine,
+  lineForVisit,
+  LINE_CATALOG,
+  mergeCatalog,
+  personalReminderBubble,
+} from "./lines";
 
 const quiet = packageFromData(
   {
@@ -66,6 +72,18 @@ describe("line catalog", () => {
     ]);
     expect(catalog.aside.lines[catalog.aside.lines.length - 1]).toBe(
       "From the person.",
+    );
+  });
+});
+
+describe("personalReminderBubble", () => {
+  test("shows the person's text exactly when the visit is on time", () => {
+    expect(personalReminderBubble("Call mom", "3:00 PM", false)).toBe("Call mom");
+  });
+
+  test("adds the due time when the visit is late", () => {
+    expect(personalReminderBubble("Call mom", "3:00 PM", true)).toBe(
+      "Call mom (due 3:00 PM)",
     );
   });
 });

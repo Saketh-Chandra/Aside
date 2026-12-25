@@ -81,6 +81,28 @@ describe("scene runner", () => {
     expect(log).toEqual(["appear:left", "land", "speak:Already here.:1"]);
   });
 
+  test("runs two speak actions in order", async () => {
+    const log: string[] = [];
+    await runScene(
+      [
+        { type: "enter", direction: "right", plays: 1 },
+        { type: "land" },
+        { type: "speak", text: "Psst, one thing:", plays: 1 },
+        { type: "speak", text: "Call mom", plays: 1 },
+        { type: "exit", direction: "right", plays: 1 },
+      ],
+      createRecordingCharacter(log),
+      new AbortController().signal,
+    );
+    expect(log).toEqual([
+      "enter:right:1",
+      "land",
+      "speak:Psst, one thing::1",
+      "speak:Call mom:1",
+      "exit:right:1",
+    ]);
+  });
+
   test("holds the idle Clip before the line when a rest count is set", async () => {
     const log: string[] = [];
     await runScene(

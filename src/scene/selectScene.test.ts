@@ -76,11 +76,70 @@ describe("sceneFor", () => {
 
   test("uses a Personal reminder opener from the Line catalog", () => {
     expect(
-      sceneFor("reminder.personal", fox, "right").some(
+      sceneFor("reminder.personal", fox, "right", {
+        reminder: { text: "Call mom", due: "3:00 PM", late: false },
+      }).some(
         (action) =>
           action.type === "speak" && action.text === "Psst, one thing:",
       ),
     ).toBe(true);
+  });
+
+  test("a Personal reminder visit speaks the framing line, then the person's text", () => {
+    const scene = sceneFor("reminder.personal", fox, "right", {
+      reminder: { text: "Call mom", due: "3:00 PM", late: false },
+    });
+    expect(scene.filter((action) => action.type === "speak")).toEqual([
+      { type: "speak", text: "Psst, one thing:", plays: 1 },
+      { type: "speak", text: "Call mom", plays: 1 },
+    ]);
+  });
+
+  test("a late Personal reminder adds the due time on the person's text only", () => {
+    const scene = sceneFor("reminder.personal", fox, "right", {
+      reminder: { text: "Call mom", due: "3:00 PM", late: true },
+    });
+    expect(scene.filter((action) => action.type === "speak")).toEqual([
+      { type: "speak", text: "Psst, one thing:", plays: 1 },
+      { type: "speak", text: "Call mom (due 3:00 PM)", plays: 1 },
+    ]);
+  });
+
+  test("each Personal reminder beat uses the Character's full talk Play count", () => {
+    const paced = packageFromData(
+      {
+        format: 3,
+        id: "paced-bot",
+        displayName: "Paced Bot",
+        version: "0.1.0",
+        model: "character.glb",
+        visit: ["walk-on"],
+        animations: { idle: "Idle", walk: "Walk", talk: "Talk" },
+        plays: { talk: 2, walk: 2, idle: 1 },
+        dialogue: { testAppearance: ["One line covers both Plays."] },
+      },
+      "paced-bot",
+      "/characters/paced-bot/character.glb",
+    );
+    expect(
+      sceneFor("reminder.personal", paced, "right", {
+        reminder: { text: "Call mom", due: "3:00 PM", late: false },
+      }).filter((action) => action.type === "speak"),
+    ).toEqual([
+      { type: "speak", text: "Psst, one thing:", plays: 2 },
+      { type: "speak", text: "Call mom", plays: 2 },
+    ]);
+  });
+
+  test("other Triggers stay one speak line", () => {
+    expect(
+      sceneFor("reminder.water", fox, "right").filter(
+        (action) => action.type === "speak",
+      ),
+    ).toHaveLength(1);
+    expect(
+      sceneFor("tray.test", fox, "right").filter((action) => action.type === "speak"),
+    ).toHaveLength(1);
   });
 
   test("uses a quiet aside for a random visit", () => {

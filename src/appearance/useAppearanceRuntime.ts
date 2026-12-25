@@ -15,7 +15,7 @@ import { loadPackage, manifestFromPreview } from "../character/loadPackage";
 import { runScene } from "../scene/SceneRunner";
 import { sceneFor, dialogueKeyFor } from "../scene/selectScene";
 import { getLineCatalogAdditions } from "../settings/ipc";
-import { mergeCatalog, personalReminderBubble, type LineCatalogKey } from "../scene/lines";
+import { mergeCatalog, type LineCatalogKey } from "../scene/lines";
 import { isAbortError } from "../scene/wait";
 import { AppearanceRenderer } from "../three/AppearanceRenderer";
 
@@ -119,19 +119,12 @@ export function useAppearanceRuntime(
           avoid: lastLineRef.current[key] ?? null,
           random: Math.random,
           catalog: mergeCatalog(additions),
+          reminder: parsed.data.reminder,
         });
         const spoken = scene.find((action) => action.type === "speak");
         if (spoken?.type === "speak") {
           lastLineRef.current[key] = spoken.text;
         }
-        const bubble =
-          parsed.data.reminder && trigger === "reminder.personal"
-            ? personalReminderBubble(
-                parsed.data.reminder.text,
-                parsed.data.reminder.due,
-                parsed.data.reminder.late,
-              )
-            : null;
         useAppearanceStore.getState().setPhase("playing");
         useAppearanceStore.getState().setStatus("A character stepped into the scene.");
         await runScene(
@@ -143,7 +136,7 @@ export function useAppearanceRuntime(
             land: (signal) => controller.land(signal),
             rest: (plays, signal) => controller.rest(plays, signal),
             speak: (text, plays, signal) =>
-              speak(controller, bubble ?? text, plays, signal),
+              speak(controller, text, plays, signal),
             exit: (direction, plays, signal) =>
               controller.exit(direction, plays, signal),
           },

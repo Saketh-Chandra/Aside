@@ -9,6 +9,7 @@ import {
 import {
   LINE_CATALOG,
   lineForVisit,
+  personalReminderBubble,
   type CatalogAddition,
   type DialogueLines,
   type LineCatalogKey,
@@ -26,12 +27,19 @@ export const SCENE_DIALOGUE = {
   personalReminder: LINE_CATALOG.personalReminder.lines[0],
 } as const satisfies Record<LineCatalogKey, string>;
 
+export type PersonalReminderVisit = {
+  text: string;
+  due: string;
+  late: boolean;
+};
+
 export type LineChoice = {
   longWork?: boolean;
   avoid?: string | null;
   random?: () => number;
   catalog?: Record<LineCatalogKey, DialogueLines>;
   additions?: readonly CatalogAddition[];
+  reminder?: PersonalReminderVisit;
 };
 
 export function dialogueKeyFor(trigger: string): LineCatalogKey {
@@ -64,12 +72,19 @@ export function sceneFor(
 ): SceneAction[] {
   const direction = sceneDirectionFromStage(stage);
   const variant = selectVisitVariant(manifest.visit);
-  return visit(
-    lineFor(manifest, dialogueKeyFor(trigger), options),
-    direction,
-    variant,
-    playCounts(manifest),
-  );
+  const framing = lineFor(manifest, dialogueKeyFor(trigger), options);
+  const lines =
+    trigger === "reminder.personal" && options.reminder
+      ? [
+          framing,
+          personalReminderBubble(
+            options.reminder.text,
+            options.reminder.due,
+            options.reminder.late,
+          ),
+        ]
+      : [framing];
+  return visit(lines, direction, variant, playCounts(manifest));
 }
 
 export function lineFor(
@@ -81,24 +96,28 @@ export function lineFor(
 }
 
 function visit(
-  text: string,
+  lines: readonly string[],
   direction: SceneDirection,
   variant: VisitVariant,
   counts: PlayCounts,
 ): SceneAction[] {
-  const speak: SceneAction = { type: "speak", text, plays: counts.talk };
+  const speaks: SceneAction[] = lines.map((text) => ({
+    type: "speak",
+    text,
+    plays: counts.talk,
+  }));
   const beforeLine: SceneAction[] =
     counts.idle === undefined
       ? [{ type: "land" }]
       : [{ type: "rest", plays: counts.idle }];
   if (variant === "in-place") {
-    return [{ type: "appear", direction }, ...beforeLine, speak];
+    return [{ type: "appear", direction }, ...beforeLine, ...speaks];
   }
 
   return [
     { type: "enter", direction, plays: counts.entrance },
     ...beforeLine,
-    speak,
+    ...speaks,
     { type: "exit", direction, plays: counts.entrance },
   ];
 }

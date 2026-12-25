@@ -55,10 +55,6 @@ pub fn recent_visits_path(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join(RECENT_VISITS_FILE)
 }
 
-pub fn record(data_dir: &Path, trigger: &str, outcome: VisitOutcome, reason: &str) {
-    record_labeled(data_dir, trigger, outcome, reason, None);
-}
-
 pub fn record_labeled(
     data_dir: &Path,
     trigger: &str,
@@ -74,16 +70,6 @@ pub fn record_labeled(
         reason,
         label,
     );
-}
-
-pub fn record_at(
-    data_dir: &Path,
-    at_utc_ms: i64,
-    trigger: &str,
-    outcome: VisitOutcome,
-    reason: &str,
-) {
-    record_at_labeled(data_dir, at_utc_ms, trigger, outcome, reason, None);
 }
 
 fn record_at_labeled(
@@ -160,8 +146,22 @@ mod tests {
     fn a_recorded_visit_is_listed_newest_first() {
         let dir = unique_dir();
         let now = Utc::now().timestamp_millis();
-        record_at(&dir, now - 1_000, "tray.test", VisitOutcome::Presented, "The Character reached the Stage.");
-        record_at(&dir, now, "reminder.water", VisitOutcome::Dropped, "Snooze was on.");
+        record_at_labeled(
+            &dir,
+            now - 1_000,
+            "tray.test",
+            VisitOutcome::Presented,
+            "The Character reached the Stage.",
+            None,
+        );
+        record_at_labeled(
+            &dir,
+            now,
+            "reminder.water",
+            VisitOutcome::Dropped,
+            "Snooze was on.",
+            None,
+        );
         let visits = list(&dir);
         assert_eq!(visits.len(), 2);
         assert_eq!(visits[0].trigger, "reminder.water");
@@ -210,19 +210,21 @@ mod tests {
     fn visits_older_than_seven_days_are_pruned_on_write() {
         let dir = unique_dir();
         let now = 10 * Duration::days(1).num_milliseconds();
-        record_at(
+        record_at_labeled(
             &dir,
             now - Duration::days(8).num_milliseconds(),
             "random.appearance",
             VisitOutcome::Missed,
             "The Character was not on the Stage in time.",
+            None,
         );
-        record_at(
+        record_at_labeled(
             &dir,
             now,
             "reminder.take_break",
             VisitOutcome::Silenced,
             "Pomodoro Work is running.",
+            None,
         );
         let file: RecentVisitsFile = persist::read_json(&recent_visits_path(&dir)).unwrap();
         assert_eq!(file.visits.len(), 1);
