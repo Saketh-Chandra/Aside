@@ -14,7 +14,7 @@ On `dev`, ahead of `origin/dev`. `git status` shows:
 - `Docs/adr/0019-release-appearance-surface-at-idle.md`
 - `.gitignore` ignores `.cursor/TempScript/` and `.cursor/agents/win11-vm.md`
 
-The user has not asked for this commit yet. Ask, then commit. Do not drop the `.gitignore` lines.
+The user has not asked for this commit yet. Ask, then commit.
 
 What the diff does, so the message can say why: a random deadline already 2 or more seconds old is rolled forward and is not a Missed Appearance. A deadline still inside that budget keeps its original due. A deadline still ahead prepares the Appearance surface for the last 2 seconds, and only when that visit would be allowed. **Make an appearance** still starts at its Trigger. Contract: `Docs/adr/0019-release-appearance-surface-at-idle.md`.
 
@@ -26,7 +26,7 @@ Random and appearance library tests passed in this session (`cargo test --lib ra
 2. Log a successful first frame. The diagnostic log records a miss and a failure, and says nothing when the Character arrives. Add the Trigger and the elapsed time.
 3. Put a small original Character in the repo for the import check. `.characters/spider` is gitignored. Do not use Package IDs `scout`, `fox`, or `spider-man`.
 4. In `Docs/ALPHA.md`, say the Windows 11 tray icon can sit behind Show hidden icons.
-5. Record the 22 November idle sample and the random-miss lines in `Docs/research/2026-11-15_windows-vm-idle-memory.md`. Idle, before a visit, on the 21 November installer: one `aside.exe` in session 1, 21.2 MB working set, 2.1 MB private, no Aside WebView, 0.031s CPU over the next second. The log already showed `Aside started.` at `2026-11-21T22:47:01Z`, then Missed Appearance lines for `random.appearance` at `2026-11-21T22:47:02Z` and `2026-11-21T22:51:06Z`. Do not SSH to remeasure.
+5. Record the 22 November idle sample and the random-miss lines in `Docs/research/2026-11-15_windows-vm-idle-memory.md`. Idle, before a visit, on the 21 November installer: one `aside.exe` in session 1, 21.2 MB working set, 2.1 MB private, no Aside WebView, 0.031s CPU over the next second. The log already showed `Aside started.` at `2026-11-21T22:47:01Z`, then Missed Appearance lines for `random.appearance` at `2026-11-21T22:47:02Z` and `2026-11-21T22:51:06Z`. Record the sample from the log.
 
 ADR-0018 and the public CLI stay out. The CLI commands, when that work starts, stay `appearance`, `send-away`, `random`, `work-complete`, and `break-complete`. It is not `aside-character`.
 
@@ -48,4 +48,4 @@ Do not restart these.
 - Do not call `grilling` or `grill-with-docs` at the start. The rule is already chosen.
 - `domain-modeling` — if a glossary term or a further ADR edit comes up. Call it before editing `CONTEXT.md`. No new term was resolved this session.
 - `diagnosing-bugs` — if a visit, the prepare lead, or a Missed Appearance misbehaves. Call it before changing runtime code.
-- The Win11 VM operator is a local agent, `win11-vm`. Use it only if the user asks to measure again. Do not put the lab password in the repo.
+- If the user asks to measure again, ask whether to run on the personal system or the Cursor Windows cloud VM, unless they already named the machine.

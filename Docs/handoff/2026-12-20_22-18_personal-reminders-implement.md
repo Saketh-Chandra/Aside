@@ -95,4 +95,4 @@ Extend `reminder.rs`. Add tests for each rule.
 
 - `diagnosing-bugs` — before changing visit start, the surface lead, or the 2-second budget if a held or due reminder misses.
 - `domain-modeling` — only if the build exposes a term `CONTEXT.md` does not cover.
-- `command-eval` subagent — after step 6, on the unsigned build.
+- `command-eval` subagent — after step 6, on the unsigned build. Follow `.cursor/agents/command-eval.md` for the machine.

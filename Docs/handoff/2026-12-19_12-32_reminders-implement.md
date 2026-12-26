@@ -88,7 +88,7 @@ New `src-tauri/src/reminder.rs`. Pure state and rules, unit-tested the way `rand
 
 - `cargo test` in `src-tauri`, `bun test`, and the TypeScript build.
 - By hand on this PC with a debug build: set water to 1 minute and Away to 1 minute. Let water come, then step away for over a minute, come back, and see one held visit. Snooze through a due visit and see Dropped in Recent visits. Start Pomodoro Work and confirm take-a-break stays silent.
-- Then hand the unsigned build to the `command-eval` subagent or the cloud Windows test.
+- Then hand the unsigned build to the `command-eval` subagent. It follows `.cursor/agents/command-eval.md`, and asks which machine to use unless the request already named it.
 - macOS: the activity call has to be checked on a real Mac before the Mac build ships. If it needs a permission prompt, stop and ask. Do not add the prompt.
 
 ## Suggested skills
@@ -96,4 +96,4 @@ New `src-tauri/src/reminder.rs`. Pure state and rules, unit-tested the way `rand
 - `diagnosing-bugs` — before changing the visit, the surface lead, or the 2-second budget, if a held visit misses after Away.
 - `domain-modeling` — only if the build exposes a term `CONTEXT.md` does not cover. Do not rename settled terms.
 - `character-package` subagent — when adding the Format 4 fixture.
-- `command-eval` subagent — after step 7, on the unsigned build.
+- `command-eval` subagent — after step 7, on the unsigned build. Follow `.cursor/agents/command-eval.md` for the machine.
