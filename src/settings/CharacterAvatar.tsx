@@ -1,0 +1,70 @@
+import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
+import { DitherAvatar } from "./DitherAvatar";
+import {
+  readCachedThumbnail,
+  requestCharacterThumbnail,
+  thumbnailCacheKey,
+} from "./characterThumbnails";
+
+export function CharacterAvatar({
+  id,
+  name,
+  version,
+  source,
+  size = "md",
+  className,
+}: {
+  id: string;
+  name: string;
+  version?: string | null;
+  source: string;
+  size?: "sm" | "md";
+  className?: string;
+}) {
+  const key = thumbnailCacheKey(id, version, source);
+  const [src, setSrc] = useState<string | null>(() => readCachedThumbnail(key));
+
+  useEffect(() => {
+    const cached = readCachedThumbnail(key);
+    if (cached) {
+      setSrc(cached);
+      return;
+    }
+    setSrc(null);
+    return requestCharacterThumbnail(id, version, source, (url) => {
+      setSrc(url);
+    });
+  }, [id, version, source, key]);
+
+  const boxClass = size === "sm" ? "size-8" : "size-10";
+
+  if (!src) {
+    return (
+      <DitherAvatar
+        id={id}
+        name={name}
+        size={size === "sm" ? "sm" : "md"}
+        className={cn(size === "md" ? "size-10" : "", className)}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "relative flex shrink-0 items-center justify-center overflow-hidden rounded-[var(--control-radius)] border border-border bg-muted/40 dark:bg-white/[0.04]",
+        boxClass,
+        className,
+      )}
+    >
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="size-full object-contain"
+      />
+    </div>
+  );
+}

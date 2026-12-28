@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
 pub const DEFAULT_WORK_MINUTES: u32 = 25;
 pub const DEFAULT_BREAK_MINUTES: u32 = 5;
 pub const DEFAULT_SNOOZE_MINUTES: u32 = 60;
@@ -16,6 +16,7 @@ pub const DEFAULT_WATER_MINUTES: u32 = 60;
 pub const DEFAULT_BREAK_REMINDER_ENABLED: bool = true;
 pub const DEFAULT_BREAK_ACTIVE_MINUTES: u32 = 50;
 pub const DEFAULT_AWAY_MINUTES: u32 = 5;
+pub const DEFAULT_START_HIDDEN: bool = true;
 pub const MIN_INTERVAL_MINUTES: u32 = 1;
 pub const MAX_INTERVAL_MINUTES: u32 = 180;
 pub const MIN_SNOOZE_MINUTES: u32 = 5;
@@ -60,6 +61,8 @@ pub struct Settings {
     pub break_active_minutes: u32,
     #[serde(default = "default_away_minutes")]
     pub away_minutes: u32,
+    #[serde(default = "default_start_hidden")]
+    pub start_hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +95,8 @@ pub struct SettingsInput {
     pub break_active_minutes: u32,
     #[serde(default = "default_away_minutes")]
     pub away_minutes: u32,
+    #[serde(default = "default_start_hidden")]
+    pub start_hidden: bool,
 }
 
 fn default_random_enabled() -> bool {
@@ -130,6 +135,9 @@ fn default_break_active_minutes() -> u32 {
 fn default_away_minutes() -> u32 {
     DEFAULT_AWAY_MINUTES
 }
+fn default_start_hidden() -> bool {
+    DEFAULT_START_HIDDEN
+}
 
 impl Default for Settings {
     fn default() -> Self {
@@ -150,6 +158,7 @@ impl Default for Settings {
             break_enabled: DEFAULT_BREAK_REMINDER_ENABLED,
             break_active_minutes: DEFAULT_BREAK_ACTIVE_MINUTES,
             away_minutes: DEFAULT_AWAY_MINUTES,
+            start_hidden: DEFAULT_START_HIDDEN,
         }
     }
 }
@@ -172,6 +181,7 @@ impl Settings {
             break_enabled: self.break_enabled,
             break_active_minutes: self.break_active_minutes,
             away_minutes: self.away_minutes,
+            start_hidden: self.start_hidden,
         };
         match key {
             "work-minutes" => input.work_minutes = parse_minutes(value, "Work")?,
@@ -199,9 +209,10 @@ impl Settings {
                 input.break_active_minutes = parse_minutes(value, "Take-a-break")?
             }
             "away-minutes" => input.away_minutes = parse_minutes(value, "Away")?,
+            "start-hidden" => input.start_hidden = parse_bool(value, "start-hidden")?,
             _ => {
                 return Err(
-                    "Unknown setting. Use work-minutes, break-minutes, snooze-minutes, random-enabled, active-start, active-end, interval-min, interval-max, daily-cap, cooldown, water-enabled, water-minutes, break-enabled, break-active-minutes, or away-minutes."
+                    "Unknown setting. Use work-minutes, break-minutes, snooze-minutes, random-enabled, active-start, active-end, interval-min, interval-max, daily-cap, cooldown, water-enabled, water-minutes, break-enabled, break-active-minutes, away-minutes, or start-hidden."
                         .into(),
                 );
             }
@@ -249,6 +260,7 @@ impl Settings {
             break_enabled: input.break_enabled,
             break_active_minutes,
             away_minutes,
+            start_hidden: input.start_hidden,
         })
     }
 
@@ -262,6 +274,7 @@ impl Settings {
     pub fn validated_or_default(self) -> Self {
         if self.schema_version != 1
             && self.schema_version != 2
+            && self.schema_version != 3
             && self.schema_version != SETTINGS_SCHEMA_VERSION
         {
             return Self::default();
@@ -283,6 +296,7 @@ impl Settings {
             break_enabled: self.break_enabled,
             break_active_minutes: self.break_active_minutes,
             away_minutes: self.away_minutes,
+            start_hidden: self.start_hidden,
         })
         .unwrap_or_default()
     }
@@ -399,6 +413,7 @@ mod tests {
             break_enabled: true,
             break_active_minutes: 50,
             away_minutes: 5,
+            start_hidden: true,
         }
     }
 
@@ -416,6 +431,20 @@ mod tests {
         assert!(settings.break_enabled);
         assert_eq!(settings.break_active_minutes, 50);
         assert_eq!(settings.away_minutes, 5);
+        assert!(settings.start_hidden);
+    }
+
+    #[test]
+    fn v3_file_keeps_settings_and_defaults_start_hidden_true() {
+        let parsed: Settings = serde_json::from_str(
+            r#"{"schemaVersion":3,"workMinutes":40,"breakMinutes":10,"snoozeMinutes":15,"randomEnabled":false,"randomActiveStartMinutes":540,"randomActiveEndMinutes":1080,"randomIntervalMinMinutes":25,"randomIntervalMaxMinutes":55,"randomDailyCap":6,"randomCooldownMinutes":20,"waterEnabled":true,"waterMinutes":45,"breakEnabled":true,"breakActiveMinutes":50,"awayMinutes":5}"#,
+        )
+        .unwrap();
+        let settings = parsed.validated_or_default();
+        assert_eq!(settings.work_minutes, 40);
+        assert_eq!(settings.water_minutes, 45);
+        assert!(settings.start_hidden);
+        assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
     }
 
     #[test]

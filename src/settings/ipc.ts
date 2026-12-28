@@ -37,6 +37,10 @@ export function reportSettingsReady() {
   return invoke("settings_ready");
 }
 
+export function triggerTestAppearance(): Promise<void> {
+  return invoke("trigger_test_appearance");
+}
+
 export async function loadCharacterInventory(): Promise<CharacterInventory> {
   return characterInventorySchema.parse(await invoke("get_character_inventory"));
 }
@@ -293,4 +297,22 @@ export function exportDiagnosticLog(): Promise<string> {
 
 export function openAlphaNotes() {
   return invoke("open_alpha_notes");
+}
+
+const autostartStatusSchema = z.object({
+  supported: z.boolean(),
+  enabled: z.boolean(),
+  detail: z.string(),
+});
+
+export type AutostartStatus = z.infer<typeof autostartStatusSchema>;
+
+export async function loadAutostartStatus(): Promise<AutostartStatus> {
+  return autostartStatusSchema.parse(await invoke("get_autostart_status"));
+}
+
+export async function setAutostartEnabled(enabled: boolean): Promise<AutostartStatus> {
+  return autostartStatusSchema.parse(
+    await invoke("set_autostart_enabled", { enabled }),
+  );
 }

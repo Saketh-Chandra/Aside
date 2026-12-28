@@ -20,9 +20,18 @@ function App() {
       />
 
       {dialogue && phase === "playing" ? (
-        <p className="pointer-events-none absolute inset-x-8 top-6 break-words rounded-2xl border border-white/15 bg-neutral-950/80 px-4 py-3 text-center text-sm text-white shadow-2xl backdrop-blur">
-          {dialogue}
-        </p>
+        <div className="pointer-events-none absolute inset-x-5 top-6 flex justify-center">
+          <p
+            key={dialogue}
+            className="aside-glass aside-bubble-enter max-w-[26rem] break-words rounded-2xl border px-4 py-2.5 text-center text-[0.8125rem] leading-5 font-medium text-foreground shadow-2xl"
+          >
+            <span
+              aria-hidden="true"
+              className="mr-2 inline-block size-1.5 -translate-y-px rounded-full bg-brand align-middle"
+            />
+            {dialogue}
+          </p>
+        </div>
       ) : null}
 
       <span className="sr-only" aria-live="polite">

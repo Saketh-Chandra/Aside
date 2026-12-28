@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import {
+  FieldLabel,
+  SegmentedControl,
+  SettingsCard,
+} from "@/components/ui/settings-primitives";
 import type { CharacterRecord, MutationResult } from "./characters";
 import { clipsIncluding, editDraft, type VisitChoice } from "./editDraft";
 import { messageOf } from "./errors";
@@ -8,8 +16,10 @@ import { authorCharacter, listGlbClips, pickGlb, testAuthoredAppearance } from "
 import { packageIdFromDisplayName, RESERVED_PACKAGE_IDS } from "./packageId";
 import { parsePlayCount } from "./playCount";
 
-const fieldClass =
-  "h-9 w-full rounded-xl border border-input bg-input/30 px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
+const VISIT_OPTIONS = [
+  { value: "walk-on", label: "Walk on" },
+  { value: "in-place", label: "In place" },
+] as const;
 
 export function AuthorCharacter({
   character,
@@ -42,6 +52,21 @@ export function AuthorCharacter({
   );
   const [previewNote, setPreviewNote] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [replacePrompt, setReplacePrompt] = useState<{
+    message: string;
+    input: {
+      sourceGlb: string;
+      displayName: string;
+      visit: VisitChoice;
+      idle: string;
+      talk: string;
+      entrance?: string;
+      talkPlays: number;
+      entrancePlays: number;
+      idlePlays: number | null;
+    };
+    pendingResult: MutationResult;
+  } | null>(null);
 
   const packageId = packageIdFromDisplayName(displayName);
   const reserved = packageId !== null && RESERVED_PACKAGE_IDS.has(packageId);
@@ -195,16 +220,14 @@ export function AuthorCharacter({
       ...playCounts,
     };
     try {
-      let result = await authorCharacter({ ...input, confirmReplace: false });
+      const result = await authorCharacter({ ...input, confirmReplace: false });
       if (result.status === "needsConfirmation") {
-        const confirmed = window.confirm(
-          result.diagnostics.map((diagnostic) => diagnostic.message).join("\n"),
-        );
-        if (!confirmed) {
-          onResult(result, "");
-          return;
-        }
-        result = await authorCharacter({ ...input, confirmReplace: true });
+        setReplacePrompt({
+          message: result.diagnostics.map((diagnostic) => diagnostic.message).join("\n"),
+          input,
+          pendingResult: result,
+        });
+        return;
       }
       const notice = samePackage
         ? `Saved. ${displayName.trim()} will make the next Appearance.`
@@ -223,148 +246,194 @@ export function AuthorCharacter({
     }
   }
 
+  async function onConfirmReplace() {
+    const prompt = replacePrompt;
+    setReplacePrompt(null);
+    if (!prompt) {
+      return;
+    }
+    onBusy(true);
+    try {
+      const result = await authorCharacter({ ...prompt.input, confirmReplace: true });
+      const notice = samePackage
+        ? `Saved. ${displayName.trim()} will make the next Appearance.`
+        : "Added. That Character will make the next Appearance.";
+      onResult(result, notice);
+    } catch (error) {
+      onError(
+        error instanceof Error
+          ? error.message
+          : editing
+            ? "The Character could not be saved."
+            : "The Character could not be added.",
+      );
+    } finally {
+      onBusy(false);
+    }
+  }
+
   return (
-    <div className="space-y-3 rounded-2xl border border-border bg-card px-4 py-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h3 className="text-sm font-medium">
-            {editing ? `Edit ${character.displayName}` : "Add from a model"}
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            {editing
-              ? "Change the GLB, the name, the visit, which Clip is idle, talk, and the entrance, or how many Plays each step waits. Saving this Package ID replaces Aside's copy and keeps Dialogue. A different Package ID adds another Character."
-              : "Choose a GLB, name the Character, and assign idle, talk, and the entrance. A Play count waits for that many whole passes of the Clip. Aside writes the Package. Dialogue stays empty until you give this Character sentences."}
-          </p>
+    <SettingsCard
+      title={editing ? `Edit ${character.displayName}` : "Add from a model"}
+      description={
+        editing
+          ? "Update the GLB, name, visit style, Clips, or Play counts. Keeping the same Package ID preserves existing Dialogue."
+          : "Choose a GLB, name the Character, and map idle, talk, and entrance Clips."
+      }
+    >
+      <div className="space-y-3.5 px-4 py-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void onPick()}>
+            {sourceGlb ? "Choose a different GLB" : "Choose GLB"}
+          </Button>
+          <Button size="xs" variant="ghost" disabled={busy} onClick={onCancel}>
+            Close
+          </Button>
         </div>
-        <Button size="xs" variant="ghost" disabled={busy} onClick={onCancel}>
-          Close
-        </Button>
-      </div>
 
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => void onPick()}>
-        {sourceGlb ? "Choose a different GLB" : "Choose GLB"}
-      </Button>
-      {sourceGlb ? <p className="truncate text-xs text-muted-foreground">{sourceGlb}</p> : null}
-      {clipError ? <p className="text-xs text-destructive">{clipError}</p> : null}
+        {sourceGlb ? (
+          <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+            {sourceGlb}
+          </p>
+        ) : null}
+        {clipError ? <p className="text-xs text-destructive">{clipError}</p> : null}
 
-      <label className="block space-y-1 text-xs text-muted-foreground">
-        Name
-        <input
-          className={fieldClass}
-          value={displayName}
-          onChange={(event) => setDisplayName(event.target.value)}
-        />
-      </label>
-      {packageId ? (
-        <p className={`text-xs ${reserved ? "text-destructive" : "text-muted-foreground"}`}>
-          {reserved
-            ? `"${packageId}" is reserved. Spider-Man is reserved. Spider-Man No Way Home is a different Character.`
-            : samePackage
-              ? `Package ID ${packageId}`
-              : editing
-                ? `Package ID ${packageId}. This adds another Character. ${character.displayName} stays.`
-                : `Package ID ${packageId}`}
-        </p>
-      ) : displayName.trim() ? (
-        <p className="text-xs text-destructive">That name does not make a Package ID.</p>
-      ) : null}
-
-      <fieldset className="space-y-1">
-        <legend className="text-xs text-muted-foreground">Visit</legend>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name="author-visit"
-            checked={visit === "walk-on"}
-            onChange={() => setVisit("walk-on")}
+        <div className="space-y-1.5">
+          <FieldLabel htmlFor="author-name">Name</FieldLabel>
+          <Input
+            id="author-name"
+            value={displayName}
+            placeholder="Companion name"
+            onChange={(event) => setDisplayName(event.target.value)}
           />
-          Walk on
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name="author-visit"
-            checked={visit === "in-place"}
-            onChange={() => setVisit("in-place")}
-          />
-          In place
-        </label>
-      </fieldset>
+          {packageId ? (
+            <p className={`text-[0.6875rem] ${reserved ? "text-destructive" : "text-muted-foreground"}`}>
+              {reserved
+                ? `"${packageId}" is reserved. Spider-Man is reserved. Spider-Man No Way Home is a different Character.`
+                : samePackage
+                  ? `Package ID: ${packageId}`
+                  : editing
+                    ? `Package ID: ${packageId}. This adds another Character; ${character.displayName} stays.`
+                    : `Package ID: ${packageId}`}
+            </p>
+          ) : displayName.trim() ? (
+            <p className="text-[0.6875rem] text-destructive">
+              That name does not make a Package ID.
+            </p>
+          ) : null}
+        </div>
 
-      <ClipSelect
-        label="Idle"
-        value={idle}
-        clips={clipsIncluding(idle, clips)}
-        onChange={setIdle}
-      />
-      <ClipSelect
-        label="Talk"
-        value={talk}
-        clips={clipsIncluding(talk, clips)}
-        onChange={setTalk}
-      />
-      <CountField
-        label="Talk plays"
-        hint="Whole Plays of the talk Clip. One line stays up for all of them."
-        value={talkPlays}
-        onChange={setTalkPlays}
-      />
-      {visit === "walk-on" ? (
-        <>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-foreground">Visit</p>
+          <SegmentedControl
+            ariaLabel="Visit style"
+            value={visit}
+            options={VISIT_OPTIONS}
+            onValueChange={setVisit}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
           <ClipSelect
-            label="Entrance"
-            hint="Stored as walk. The Clip may be a walk, a fly, or a swing."
-            value={entrance}
-            clips={clipsIncluding(entrance, clips)}
-            onChange={setEntrance}
+            id="author-idle"
+            label="Idle"
+            value={idle}
+            clips={clipsIncluding(idle, clips)}
+            onChange={setIdle}
           />
           <CountField
-            label="Entrance plays"
-            hint="Whole Plays of the entrance Clip, on the way in and the way out."
-            value={entrancePlays}
-            onChange={setEntrancePlays}
+            id="author-idle-plays"
+            label="Idle plays"
+            hint="Optional. Empty keeps the landing frame."
+            value={idlePlays}
+            onChange={setIdlePlays}
+            placeholder="Landing frame"
           />
-        </>
-      ) : null}
-      <CountField
-        label="Idle plays"
-        hint="Optional. Empty keeps the landing frame. A number holds that many Plays before the line."
-        value={idlePlays}
-        onChange={setIdlePlays}
-        placeholder="Landing frame"
-      />
-      {countsReady ? null : (
-        <p className="text-xs text-destructive">
-          A Play count is a whole number of at least 1. Leave idle empty for the landing frame.
-        </p>
-      )}
+          <ClipSelect
+            id="author-talk"
+            label="Talk"
+            value={talk}
+            clips={clipsIncluding(talk, clips)}
+            onChange={setTalk}
+          />
+          <CountField
+            id="author-talk-plays"
+            label="Talk plays"
+            hint="Whole passes while one line stays up."
+            value={talkPlays}
+            onChange={setTalkPlays}
+          />
+          {visit === "walk-on" ? (
+            <>
+              <ClipSelect
+                id="author-entrance"
+                label="Entrance"
+                hint="Walk, fly, or swing."
+                value={entrance}
+                clips={clipsIncluding(entrance, clips)}
+                onChange={setEntrance}
+              />
+              <CountField
+                id="author-entrance-plays"
+                label="Entrance plays"
+                hint="Whole passes in and out."
+                value={entrancePlays}
+                onChange={setEntrancePlays}
+              />
+            </>
+          ) : null}
+        </div>
 
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy || !ready} onClick={() => void onSave()}>
-          {editing ? "Save" : "Add Character"}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy || !canPreview}
-          onClick={() => void onTest()}
-        >
-          Test Appearance
-        </Button>
+        {countsReady ? null : (
+          <p className="text-xs text-destructive">
+            A Play count is a whole number of at least 1. Leave idle empty for the landing frame.
+          </p>
+        )}
+
+        <div className="flex flex-wrap gap-2 pt-0.5">
+          <Button size="sm" disabled={busy || !ready} onClick={() => void onSave()}>
+            {editing ? "Save" : "Add Character"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !canPreview}
+            onClick={() => void onTest()}
+          >
+            Test Appearance
+          </Button>
+        </div>
+
+        {previewError ? <p className="text-xs text-destructive">{previewError}</p> : null}
+        {previewNote ? <p className="text-xs text-muted-foreground">{previewNote}</p> : null}
       </div>
-      {previewError ? <p className="text-xs text-destructive">{previewError}</p> : null}
-      {previewNote ? <p className="text-xs text-muted-foreground">{previewNote}</p> : null}
-    </div>
+
+      <ConfirmDialog
+        open={replacePrompt !== null}
+        title="Replace existing Character?"
+        description={replacePrompt?.message ?? ""}
+        confirmLabel="Replace"
+        onOpenChange={(isOpen) => {
+          if (!isOpen && replacePrompt) {
+            onResult(replacePrompt.pendingResult, "");
+            setReplacePrompt(null);
+          }
+        }}
+        onConfirm={() => void onConfirmReplace()}
+      />
+    </SettingsCard>
   );
 }
 
 function CountField({
+  id,
   label,
   hint,
   value,
   placeholder,
   onChange,
 }: {
+  id: string;
   label: string;
   hint: string;
   value: string;
@@ -372,45 +441,48 @@ function CountField({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="block space-y-1 text-xs text-muted-foreground">
-      {label}
-      <span className="block">{hint}</span>
-      <input
-        className={fieldClass}
+    <div className="space-y-1.5">
+      <FieldLabel htmlFor={id} hint={hint}>
+        {label}
+      </FieldLabel>
+      <Input
+        id={id}
+        className="tabular-nums"
         inputMode="numeric"
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
       />
-    </label>
+    </div>
   );
 }
 
 function ClipSelect({
+  id,
   label,
   hint,
   value,
   clips,
   onChange,
 }: {
+  id: string;
   label: string;
   hint?: string;
   value: string;
   clips: string[];
   onChange: (value: string) => void;
 }) {
+  const options =
+    clips.length === 0
+      ? [{ value: "", label: "No Clips" }]
+      : clips.map((clip) => ({ value: clip, label: clip }));
+
   return (
-    <label className="block space-y-1 text-xs text-muted-foreground">
-      {label}
-      {hint ? <span className="block">{hint}</span> : null}
-      <select className={fieldClass} value={value} onChange={(event) => onChange(event.target.value)}>
-        {clips.length === 0 ? <option value="">No Clips</option> : null}
-        {clips.map((clip) => (
-          <option key={clip} value={clip}>
-            {clip}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="space-y-1.5">
+      <FieldLabel htmlFor={id} hint={hint}>
+        {label}
+      </FieldLabel>
+      <Select id={id} value={value} options={options} onValueChange={onChange} />
+    </div>
   );
 }

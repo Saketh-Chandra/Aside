@@ -1,5 +1,6 @@
 mod activity;
 mod appearance;
+mod autostart;
 mod catalog;
 mod character;
 mod cli;
@@ -348,6 +349,7 @@ fn show_started_visit(
         return VisitAttempt::Missed;
     }
     show_overlay(app, begun.start.stage);
+    refresh_tray(app);
     if begun.emit_now {
         emit_appearance_start(app, &begun.start);
     }
@@ -979,16 +981,35 @@ fn spawn_ticker(app: AppHandle) {
     });
 }
 
+#[tauri::command]
+fn trigger_test_appearance(app: AppHandle) -> Result<(), String> {
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        let _ = start_appearance(&app_handle, pomodoro::TRIGGER_TRAY_TEST);
+    });
+    Ok(())
+}
+
 fn create_settings_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+    let builder = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("Aside settings")
-        .inner_size(720.0, 760.0)
-        .resizable(false)
-        .maximizable(false)
+        .inner_size(860.0, 680.0)
+        .min_inner_size(680.0, 540.0)
+        .resizable(true)
+        .maximizable(true)
         .visible(false)
         .focused(false)
-        .skip_taskbar(true)
-        .build()
+        .skip_taskbar(true);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+
+    builder.build()
 }
 
 fn reveal_settings(app: &AppHandle) {
@@ -1149,6 +1170,7 @@ pub fn run() {
             }
 
             let settings = load_settings(&data_dir);
+            let start_hidden = settings.start_hidden;
             let pomodoro = load_pomodoro(&data_dir);
             let random = load_random(&data_dir, &settings);
             let reminder = load_reminder(&data_dir);
@@ -1204,6 +1226,9 @@ pub fn run() {
             }
             try_dispatch(app.handle());
             reconcile_lead(app.handle());
+            if !start_hidden {
+                open_settings(app.handle());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1216,6 +1241,7 @@ pub fn run() {
             save_settings,
             get_timer_snapshot,
             settings_ready,
+            trigger_test_appearance,
             character::get_character_inventory,
             character::import_character,
             character::reload_character,
@@ -1243,7 +1269,9 @@ pub fn run() {
             cli::get_skill_status,
             cli::install_aside_skill,
             cli::get_cli_status,
-            cli::install_aside_cli
+            cli::install_aside_cli,
+            autostart::get_autostart_status,
+            autostart::set_autostart_enabled
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -16,10 +16,11 @@ export const settingsInputSchema = z.object({
   breakEnabled: z.boolean(),
   breakActiveMinutes: z.number().int().min(1).max(180),
   awayMinutes: z.number().int().min(1).max(180),
+  startHidden: z.boolean().optional().default(true),
 });
 
 export const settingsSchema = settingsInputSchema.extend({
-  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
 });
 
 export const timerSnapshotSchema = z.object({
