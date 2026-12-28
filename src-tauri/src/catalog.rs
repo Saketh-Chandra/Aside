@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -20,6 +21,8 @@ const KEYS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogLine {
+    #[serde(default)]
+    pub id: String,
     pub key: String,
     pub text: String,
     #[serde(default)]
@@ -56,6 +59,54 @@ pub fn add_line(
     text: &str,
     long_work: bool,
 ) -> Result<CatalogLine, String> {
+    let text = validate_line(key, text, long_work)?;
+    let mut file = load(data_dir);
+    let line = CatalogLine {
+        id: new_id(),
+        key: key.to_string(),
+        text,
+        long_work,
+    };
+    file.added.push(line.clone());
+    save(data_dir, &file)?;
+    Ok(line)
+}
+
+pub fn update_line(
+    data_dir: &Path,
+    id: &str,
+    key: &str,
+    text: &str,
+    long_work: bool,
+) -> Result<CatalogLine, String> {
+    let text = validate_line(key, text, long_work)?;
+    let mut file = load(data_dir);
+    let line = file
+        .added
+        .iter_mut()
+        .find(|line| line.id == id)
+        .ok_or_else(|| "That Line catalog sentence is gone.".to_string())?;
+    line.key = key.to_string();
+    line.text = text;
+    line.long_work = long_work;
+    let updated = line.clone();
+    save(data_dir, &file)?;
+    Ok(updated)
+}
+
+pub fn remove_line(data_dir: &Path, id: &str) -> Result<CatalogLine, String> {
+    let mut file = load(data_dir);
+    let index = file
+        .added
+        .iter()
+        .position(|line| line.id == id)
+        .ok_or_else(|| "That Line catalog sentence is gone.".to_string())?;
+    let removed = file.added.remove(index);
+    save(data_dir, &file)?;
+    Ok(removed)
+}
+
+fn validate_line(key: &str, text: &str, long_work: bool) -> Result<String, String> {
     if !KEYS.contains(&key) {
         return Err("Choose a Trigger key.".into());
     }
@@ -66,22 +117,37 @@ pub fn add_line(
     if long_work && key != "workComplete" {
         return Err("Long Work is a Tag on workComplete only.".into());
     }
-    let mut file = load(data_dir);
-    let line = CatalogLine {
-        key: key.to_string(),
-        text: text.to_string(),
-        long_work,
-    };
-    file.added.push(line.clone());
-    persist::write_json(&catalog_path(data_dir), &file).map_err(|error| match error {
+    Ok(text.to_string())
+}
+
+fn new_id() -> String {
+    format!(
+        "{:x}{:x}",
+        Utc::now().timestamp_millis(),
+        rand::random::<u32>()
+    )
+}
+
+fn save(data_dir: &Path, file: &CatalogFile) -> Result<(), String> {
+    persist::write_json(&catalog_path(data_dir), file).map_err(|error| match error {
         PersistError::Io(error) => error.to_string(),
         PersistError::Json(error) => error.to_string(),
-    })?;
-    Ok(line)
+    })
 }
 
 fn load(data_dir: &Path) -> CatalogFile {
-    persist::read_json(&catalog_path(data_dir)).unwrap_or_default()
+    let mut file: CatalogFile = persist::read_json(&catalog_path(data_dir)).unwrap_or_default();
+    let mut backfilled = false;
+    for line in &mut file.added {
+        if line.id.trim().is_empty() {
+            line.id = new_id();
+            backfilled = true;
+        }
+    }
+    if backfilled {
+        let _ = save(data_dir, &file);
+    }
+    file
 }
 
 #[tauri::command]
@@ -99,6 +165,24 @@ pub fn add_line_catalog_sentence(
 ) -> Result<CatalogLine, String> {
     let runtime = app.state::<crate::Runtime>();
     add_line(&runtime.data_dir, &key, &text, long_work)
+}
+
+#[tauri::command]
+pub fn update_line_catalog_sentence(
+    id: String,
+    key: String,
+    text: String,
+    long_work: bool,
+    app: AppHandle,
+) -> Result<CatalogLine, String> {
+    let runtime = app.state::<crate::Runtime>();
+    update_line(&runtime.data_dir, &id, &key, &text, long_work)
+}
+
+#[tauri::command]
+pub fn remove_line_catalog_sentence(id: String, app: AppHandle) -> Result<CatalogLine, String> {
+    let runtime = app.state::<crate::Runtime>();
+    remove_line(&runtime.data_dir, &id)
 }
 
 #[cfg(test)]
@@ -127,6 +211,44 @@ mod tests {
         assert!(add_line(&dir, "takeBreak", "Step away for a minute.", true).is_err());
         assert!(add_line(&dir, "personalReminder", "A note from you:", false).is_ok());
         assert_eq!(additions(&dir).len(), 4);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_added_sentence_can_be_updated_and_removed_by_id() {
+        let dir = temp_dir();
+        let added = add_line(&dir, "aside", "First.", false).unwrap();
+        assert!(!added.id.is_empty());
+
+        let updated =
+            update_line(&dir, &added.id, "workComplete", " Updated. ", true).unwrap();
+        assert_eq!(updated.id, added.id);
+        assert_eq!(updated.key, "workComplete");
+        assert_eq!(updated.text, "Updated.");
+        assert!(updated.long_work);
+        assert!(update_line(&dir, &added.id, "aside", "Bad.", true).is_err());
+        assert!(update_line(&dir, "missing", "aside", "Bad.", false).is_err());
+
+        let removed = remove_line(&dir, &added.id).unwrap();
+        assert_eq!(removed.id, added.id);
+        assert!(additions(&dir).is_empty());
+        assert!(remove_line(&dir, &added.id).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn legacy_lines_without_ids_get_stable_ids_on_load() {
+        let dir = temp_dir();
+        std::fs::write(
+            catalog_path(&dir),
+            r#"{"schemaVersion":1,"added":[{"key":"water","text":"Sip.","longWork":false}]}"#,
+        )
+        .unwrap();
+        let first = additions(&dir);
+        let second = additions(&dir);
+        assert_eq!(first.len(), 1);
+        assert!(!first[0].id.is_empty());
+        assert_eq!(first[0].id, second[0].id);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

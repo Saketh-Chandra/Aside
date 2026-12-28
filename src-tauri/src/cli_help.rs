@@ -124,8 +124,8 @@ const GROUPS: &[Group] = &[
             },
             Entry {
                 verb: "catalog",
-                args: "list|add",
-                about: "List or add Line catalog sentences",
+                args: "list|add|edit|remove",
+                about: "List or change Line catalog sentences",
             },
             Entry {
                 verb: "recent-visits",
@@ -345,8 +345,10 @@ const PAGES: &[Page] = &[
         usage: &[
             "aside catalog list",
             "aside catalog add <key> <sentence> [--long-work]",
+            "aside catalog edit <id> <key> <sentence> [--long-work]",
+            "aside catalog remove <id>",
         ],
-        about: "List the sentences you added to the Line catalog, or add one.",
+        about: "List the sentences you added to the Line catalog, or add, edit, and remove one.",
         sections: &[
             (
                 "Keys",

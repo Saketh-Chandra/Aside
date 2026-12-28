@@ -345,7 +345,7 @@ impl Text<'_> {
     }
 
     fn reminder(&mut self) {
-        self.take(&["reminders", "reminder", "field"]);
+        self.take(&["action", "reminders", "reminder", "field"]);
         if self.outcome.get("reminders").is_some() {
             let reminders = self.list("reminders").to_vec();
             if reminders.is_empty() {
@@ -362,8 +362,37 @@ impl Text<'_> {
             return;
         }
         if let Some(reminder) = self.outcome.get("reminder").cloned() {
-            self.done("Saved the Personal reminder.");
-            self.reminder_line(&reminder);
+            match self.str("action") {
+                "on" => {
+                    self.done("Turned on the Personal reminder.");
+                    self.reminder_line(&reminder);
+                }
+                "off" => {
+                    self.done("Turned off the Personal reminder.");
+                    self.reminder_line(&reminder);
+                }
+                "remove" => {
+                    let text = reminder.get("text").and_then(Value::as_str).unwrap_or("");
+                    if text.is_empty() {
+                        self.done("Removed the Personal reminder.");
+                    } else {
+                        let line = format!(
+                            "{} {}.",
+                            self.style.green("Removed"),
+                            self.name(text)
+                        );
+                        self.line(line);
+                    }
+                }
+                "edit" => {
+                    self.done("Updated the Personal reminder.");
+                    self.reminder_line(&reminder);
+                }
+                _ => {
+                    self.done("Saved the Personal reminder.");
+                    self.reminder_line(&reminder);
+                }
+            }
         }
     }
 
@@ -428,9 +457,14 @@ impl Text<'_> {
     }
 
     fn catalog(&mut self) {
-        self.take(&["lines", "line"]);
+        self.take(&["action", "lines", "line"]);
         if let Some(line) = self.outcome.get("line").cloned() {
-            self.done("Added to the Line catalog:");
+            let heading = match self.str("action") {
+                "edit" => "Updated the Line catalog:",
+                "remove" => "Removed from the Line catalog:",
+                _ => "Added to the Line catalog:",
+            };
+            self.done(heading);
             self.catalog_line(&line);
             return;
         }
@@ -447,6 +481,7 @@ impl Text<'_> {
     }
 
     fn catalog_line(&mut self, line: &Value) {
+        let id = line.get("id").and_then(Value::as_str).unwrap_or("");
         let key = line.get("key").and_then(Value::as_str).unwrap_or("");
         let text = line.get("text").and_then(Value::as_str).unwrap_or("");
         let long_work = line.get("longWork").and_then(Value::as_bool) == Some(true);
@@ -455,7 +490,12 @@ impl Text<'_> {
         } else {
             String::new()
         };
-        let line = format!("- {} {text}{tag}", self.style.dim(&format!("[{key}]")));
+        let suffix = if id.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", self.style.dim(&format!("({id})")))
+        };
+        let line = format!("- {} {text}{tag}{suffix}", self.style.dim(&format!("[{key}]")));
         self.line(line);
     }
 
@@ -680,5 +720,26 @@ mod tests {
         let outcome = Outcome::fail("quit", "No.");
         let text = render(&outcome.value(), &Style::colored(true));
         assert!(text.contains("\x1b[31m\x1b[1merror:\x1b[0m\x1b[0m"));
+    }
+
+    #[test]
+    fn reminder_actions_report_on_off_and_remove() {
+        let sample = json!({
+            "id": "r1",
+            "text": "Call mom",
+            "summary": "Daily at 6:00 PM",
+            "enabled": true
+        });
+        let on = plain(&Outcome::ok("reminder").field("action", "on").field("reminder", sample.clone()));
+        assert!(on.starts_with("Turned on the Personal reminder.\n- Call mom"));
+        let off = plain(&Outcome::ok("reminder").field("action", "off").field("reminder", json!({
+            "id": "r1",
+            "text": "Call mom",
+            "summary": "Daily at 6:00 PM",
+            "enabled": false
+        })));
+        assert!(off.starts_with("Turned off the Personal reminder.\n- Call mom"));
+        let removed = plain(&Outcome::ok("reminder").field("action", "remove").field("reminder", sample));
+        assert_eq!(removed, "Removed Call mom.\n");
     }
 }

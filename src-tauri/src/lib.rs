@@ -774,6 +774,8 @@ fn tick_random(app: &AppHandle) {
                 let settings = lock(&runtime.settings).clone();
                 lock(&runtime.random).accept_due(&settings, now, offset);
             }
+        } else {
+            record_miss(app, TRIGGER_RANDOM);
         }
     }
     if before != *lock(&runtime.random).state() {
@@ -1228,6 +1230,8 @@ pub fn run() {
             character::test_authored_appearance,
             catalog::get_line_catalog_additions,
             catalog::add_line_catalog_sentence,
+            catalog::update_line_catalog_sentence,
+            catalog::remove_line_catalog_sentence,
             diag::export_diagnostic_log,
             diag::open_alpha_notes,
             visits::get_recent_visits,
@@ -1235,7 +1239,11 @@ pub fn run() {
             personal::add_personal_reminder,
             personal::update_personal_reminder,
             personal::set_personal_reminder_enabled,
-            personal::remove_personal_reminder
+            personal::remove_personal_reminder,
+            cli::get_skill_status,
+            cli::install_aside_skill,
+            cli::get_cli_status,
+            cli::install_aside_cli
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

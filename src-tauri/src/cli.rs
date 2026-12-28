@@ -179,6 +179,13 @@ pub enum Command {
         text: String,
         long_work: bool,
     },
+    CatalogEdit {
+        id: String,
+        key: String,
+        text: String,
+        long_work: bool,
+    },
+    CatalogRemove(String),
     RecentVisits,
     ReminderList,
     ReminderAdd(ReminderCliInput),
@@ -274,7 +281,10 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::Author(_) => "author",
         Command::Clips(_) => "clips",
         Command::SettingsGet | Command::SettingsSet { .. } => "settings",
-        Command::CatalogList | Command::CatalogAdd { .. } => "catalog",
+        Command::CatalogList
+        | Command::CatalogAdd { .. }
+        | Command::CatalogEdit { .. }
+        | Command::CatalogRemove(_) => "catalog",
         Command::RecentVisits => "recent-visits",
         Command::ReminderList
         | Command::ReminderAdd(_)
@@ -407,6 +417,29 @@ pub fn decode_line(line: &str) -> Result<Command, String> {
             value: value.to_string(),
         });
     }
+    if let Some(rest) = line.strip_prefix("catalog\tedit\t") {
+        let mut parts = rest.splitn(4, '\t');
+        let id = parts.next().unwrap_or("");
+        let key = parts.next().unwrap_or("");
+        let long_work = parts.next().unwrap_or("");
+        let text = parts.next().unwrap_or("");
+        if id.is_empty()
+            || key.is_empty()
+            || text.is_empty()
+            || (long_work != "0" && long_work != "1")
+        {
+            return Err("catalog edit needs an id, a Trigger key, and a sentence.".into());
+        }
+        return Ok(Command::CatalogEdit {
+            id: id.to_string(),
+            key: key.to_string(),
+            text: text.to_string(),
+            long_work: long_work == "1",
+        });
+    }
+    if let Some(id) = line.strip_prefix("catalog\tremove\t") {
+        return Ok(Command::CatalogRemove(require_token(id, "catalog remove")?));
+    }
     if let Some(rest) = line.strip_prefix("catalog\t") {
         let mut parts = rest.splitn(3, '\t');
         let key = parts.next().unwrap_or("");
@@ -483,22 +516,371 @@ fn list_clips(path: &Path) -> Outcome {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStatus {
+    pub harness: &'static str,
+    pub path: String,
+    pub installed: bool,
+}
+
+const ALL_HARNESSES: [Harness; 3] = [Harness::Cursor, Harness::Claude, Harness::Codex];
+
 fn install_skill(harness: Harness) -> Outcome {
     let Some(home) = home_dir() else {
         return Outcome::fail("skill", "The home directory is not available.");
     };
-    let dir = harness_dir(&home, harness);
-    if let Err(error) = fs::create_dir_all(&dir) {
-        return Outcome::fail("skill", error.to_string());
+    match install_skill_to(&home, harness) {
+        Ok(path) => Outcome::ok("skill")
+            .field("harness", harness_name(harness))
+            .field("path", path),
+        Err(message) => Outcome::fail("skill", message),
     }
+}
+
+pub(crate) fn install_skill_to(home: &Path, harness: Harness) -> Result<String, String> {
+    let dir = harness_dir(home, harness);
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let path = dir.join("SKILL.md");
-    if let Err(error) = fs::write(&path, include_str!("../resources/aside-skill/SKILL.md")) {
-        return Outcome::fail("skill", error.to_string());
+    fs::write(&path, include_str!("../resources/aside-skill/SKILL.md"))
+        .map_err(|error| error.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+pub(crate) fn skill_status_in(home: &Path) -> Vec<SkillStatus> {
+    ALL_HARNESSES
+        .into_iter()
+        .map(|harness| {
+            let path = harness_dir(home, harness).join("SKILL.md");
+            SkillStatus {
+                harness: harness_name(harness),
+                installed: path.is_file(),
+                path: path.to_string_lossy().to_string(),
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn get_skill_status() -> Vec<SkillStatus> {
+    let Some(home) = home_dir() else {
+        return Vec::new();
+    };
+    skill_status_in(&home)
+}
+
+#[tauri::command]
+pub fn install_aside_skill(harness: String) -> Result<SkillStatus, String> {
+    let harness = parse_harness(&harness)?;
+    let home = home_dir().ok_or_else(|| "The home directory is not available.".to_string())?;
+    let path = install_skill_to(&home, harness)?;
+    Ok(SkillStatus {
+        harness: harness_name(harness),
+        path,
+        installed: true,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliStatus {
+    pub platform: &'static str,
+    pub target_path: String,
+    pub exe_path: String,
+    pub installed: bool,
+    pub detail: String,
+}
+
+#[tauri::command]
+pub async fn get_cli_status() -> CliStatus {
+    tauri::async_runtime::spawn_blocking(|| {
+        let exe = env::current_exe().ok();
+        cli_status_for(exe.as_deref())
+    })
+    .await
+    .unwrap_or_else(|error| CliStatus {
+        platform: current_cli_platform(),
+        target_path: String::new(),
+        exe_path: String::new(),
+        installed: false,
+        detail: format!("Could not check CLI status: {error}"),
+    })
+}
+
+#[tauri::command]
+pub async fn install_aside_cli() -> Result<CliStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let exe = env::current_exe().map_err(|error| error.to_string())?;
+        install_cli_for(&exe)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn current_cli_platform() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "other"
     }
-    let path = path.to_string_lossy().to_string();
-    Outcome::ok("skill")
-        .field("harness", harness_name(harness))
-        .field("path", path)
+}
+
+#[cfg(windows)]
+fn cli_status_for(exe: Option<&Path>) -> CliStatus {
+    let Some(exe) = exe else {
+        return CliStatus {
+            platform: "windows",
+            target_path: String::new(),
+            exe_path: String::new(),
+            installed: false,
+            detail: "Could not locate aside.exe.".into(),
+        };
+    };
+    let Some(exe_dir) = exe.parent() else {
+        return CliStatus {
+            platform: "windows",
+            target_path: String::new(),
+            exe_path: exe.to_string_lossy().to_string(),
+            installed: false,
+            detail: "Could not locate the folder containing aside.exe.".into(),
+        };
+    };
+    let bin_dir = exe_dir.join("bin");
+    let cmd_path = bin_dir.join("aside.cmd");
+    let sh_path = bin_dir.join("aside");
+    let launchers_exist = cmd_path.is_file() && sh_path.is_file();
+    let (on_path, path_error) = match windows_user_path_contains(&bin_dir) {
+        Ok(present) => (present, None),
+        Err(error) => (false, Some(error)),
+    };
+    let installed = launchers_exist && on_path;
+    let detail = if let Some(error) = path_error {
+        format!("Could not read your user PATH: {error}")
+    } else if installed {
+        "On your user PATH. Open a new terminal if it does not resolve yet.".into()
+    } else if launchers_exist {
+        "Launchers exist, but this folder is not on your user PATH yet.".into()
+    } else {
+        "Installs aside.cmd and aside beside aside.exe and adds that bin folder to your user PATH."
+            .into()
+    };
+    CliStatus {
+        platform: "windows",
+        target_path: bin_dir.to_string_lossy().to_string(),
+        exe_path: exe.to_string_lossy().to_string(),
+        installed,
+        detail,
+    }
+}
+
+#[cfg(windows)]
+fn install_cli_for(exe: &Path) -> Result<CliStatus, String> {
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "Could not locate the folder containing aside.exe.".to_string())?;
+    let bin_dir = exe_dir.join("bin");
+    write_windows_launchers(&bin_dir)?;
+    add_to_windows_user_path(&bin_dir)?;
+    Ok(CliStatus {
+        platform: "windows",
+        target_path: bin_dir.to_string_lossy().to_string(),
+        exe_path: exe.to_string_lossy().to_string(),
+        installed: true,
+        detail: "Added to your user PATH. Open a new terminal to use aside.".into(),
+    })
+}
+
+#[cfg(any(windows, test))]
+fn write_windows_launchers(bin_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(bin_dir).map_err(|error| error.to_string())?;
+    fs::write(
+        bin_dir.join("aside.cmd"),
+        include_str!("../windows/bin/aside.cmd"),
+    )
+    .map_err(|error| error.to_string())?;
+    fs::write(bin_dir.join("aside"), include_str!("../windows/bin/aside"))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Reads and checks the user PATH strictly inside PowerShell so Windows
+/// PowerShell 5.1 pipe encoding never corrupts non-ASCII entries.
+/// Exit 0 means present, exit 10 means absent; anything else is an error.
+#[cfg(windows)]
+fn windows_user_path_contains(bin_dir: &Path) -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+$target = $env:ASIDE_CLI_BIN_DIR.TrimEnd('\')
+if ([string]::IsNullOrWhiteSpace($target)) { throw 'Missing bin directory.' }
+$current = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ([string]::IsNullOrEmpty($current)) { exit 10 }
+foreach ($part in ($current -split ';')) {
+    if ($part.Trim().TrimEnd('\') -ieq $target) { exit 0 }
+}
+exit 10
+"#;
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", SCRIPT])
+        .env("ASIDE_CLI_BIN_DIR", bin_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| error.to_string())?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(10) => Ok(false),
+        _ => {
+            let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            Err(if message.is_empty() {
+                "PowerShell failed while reading user PATH.".into()
+            } else {
+                message
+            })
+        }
+    }
+}
+
+/// Reads, deduplicates, appends, and writes the user PATH strictly inside
+/// PowerShell using native UTF-16 .NET strings. `$ErrorActionPreference = 'Stop'`
+/// aborts before writing if reading fails, so existing entries are never dropped
+/// or corrupted by redirected pipe encoding.
+#[cfg(windows)]
+fn add_to_windows_user_path(bin_dir: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+$target = $env:ASIDE_CLI_BIN_DIR.TrimEnd('\')
+if ([string]::IsNullOrWhiteSpace($target)) { throw 'Missing bin directory.' }
+$current = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ($null -eq $current) { $current = '' }
+$parts = New-Object System.Collections.Generic.List[string]
+foreach ($part in ($current -split ';')) {
+    $trimmed = $part.Trim()
+    if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
+    if ($trimmed.TrimEnd('\') -ieq $target) { continue }
+    $parts.Add($trimmed)
+}
+$parts.Add($target)
+[Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User')
+"#;
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", SCRIPT])
+        .env("ASIDE_CLI_BIN_DIR", bin_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if message.is_empty() {
+            "Failed to update user PATH.".into()
+        } else {
+            message
+        });
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", test))]
+const MACOS_CLI_LINK: &str = "/usr/local/bin/aside";
+
+#[cfg(any(target_os = "macos", test))]
+fn resolve_macos_exe_target(exe: &Path) -> Result<PathBuf, String> {
+    let resolved = fs::canonicalize(exe).map_err(|error| error.to_string())?;
+    if resolved == Path::new(MACOS_CLI_LINK) {
+        return Err("Refusing to point /usr/local/bin/aside at itself.".into());
+    }
+    Ok(resolved)
+}
+
+#[cfg(target_os = "macos")]
+fn cli_status_for(exe: Option<&Path>) -> CliStatus {
+    let Some(exe) = exe else {
+        return CliStatus {
+            platform: "macos",
+            target_path: MACOS_CLI_LINK.into(),
+            exe_path: String::new(),
+            installed: false,
+            detail: "Could not locate the Aside executable.".into(),
+        };
+    };
+    let resolved_exe = fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let link_exists = fs::symlink_metadata(MACOS_CLI_LINK).is_ok();
+    let resolved_link = fs::canonicalize(MACOS_CLI_LINK).ok();
+    let installed = resolved_link.as_deref() == Some(resolved_exe.as_path());
+    let detail = if installed {
+        "Linked to this copy of Aside.".into()
+    } else if link_exists {
+        "Links to a different copy of Aside. Setting up updates it (asks for your password)."
+            .into()
+    } else {
+        "Links /usr/local/bin/aside to this app (asks for your password).".into()
+    };
+    CliStatus {
+        platform: "macos",
+        target_path: MACOS_CLI_LINK.into(),
+        exe_path: resolved_exe.to_string_lossy().to_string(),
+        installed,
+        detail,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn install_cli_for(exe: &Path) -> Result<CliStatus, String> {
+    let resolved_exe = resolve_macos_exe_target(exe)?;
+    let shell = format!(
+        "mkdir -p /usr/local/bin && ln -sf {} {}",
+        escape_sh_single_quoted(&resolved_exe.to_string_lossy()),
+        MACOS_CLI_LINK
+    );
+    let script = format!(
+        "do shell script \"{}\" with administrator privileges",
+        escape_applescript_string(&shell)
+    );
+    let output = std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if message.is_empty() {
+            "Could not link /usr/local/bin/aside.".into()
+        } else {
+            message
+        });
+    }
+    Ok(cli_status_for(Some(&resolved_exe)))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn escape_sh_single_quoted(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn escape_applescript_string(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn cli_status_for(exe: Option<&Path>) -> CliStatus {
+    CliStatus {
+        platform: "other",
+        target_path: String::new(),
+        exe_path: exe
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        installed: false,
+        detail: "Automatic CLI setup is available on Windows and macOS.".into(),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn install_cli_for(_exe: &Path) -> Result<CliStatus, String> {
+    Err("Automatic CLI setup is available on Windows and macOS.".into())
 }
 
 pub fn diagnostics_message(diagnostics: &[Diagnostic]) -> String {
@@ -575,6 +957,16 @@ fn encode_body(command: &Command) -> String {
             "catalog\t{key}\t{}\t{text}",
             if *long_work { "1" } else { "0" }
         ),
+        Command::CatalogEdit {
+            id,
+            key,
+            text,
+            long_work,
+        } => format!(
+            "catalog\tedit\t{id}\t{key}\t{}\t{text}",
+            if *long_work { "1" } else { "0" }
+        ),
+        Command::CatalogRemove(id) => format!("catalog\tremove\t{id}"),
         Command::SkillInstall(harness) => format!("skill\t{}", harness_name(*harness)),
         #[cfg(any(debug_assertions, test))]
         Command::Random => "random".into(),
@@ -880,28 +1272,66 @@ fn decode_reminder(line: &str) -> Result<Command, String> {
 }
 
 fn parse_catalog(args: &[String]) -> Result<Command, String> {
-    if args.first().map(String::as_str) == Some("list") && args.len() == 1 {
-        return Ok(Command::CatalogList);
+    let Some(action) = args.first().map(String::as_str) else {
+        return Err("catalog needs list, add, edit, or remove.".into());
+    };
+    match action {
+        "list" if args.len() == 1 => Ok(Command::CatalogList),
+        "list" => Err(format!("Unexpected argument \"{}\".", args[1])),
+        "add" => {
+            let (long_work, rest) = take_flag(&args[1..], "--long-work");
+            if rest.is_empty() {
+                return Err("catalog add needs a Trigger key and a sentence.".into());
+            }
+            if rest.len() == 1 {
+                return Err("catalog add needs a sentence.".into());
+            }
+            let text = rest[1..].join(" ");
+            if text.contains(['\t', '\n', '\r']) || rest[0].contains(['\t', '\n', '\r']) {
+                return Err("The sentence cannot contain tabs or newlines.".into());
+            }
+            Ok(Command::CatalogAdd {
+                key: rest[0].clone(),
+                text,
+                long_work,
+            })
+        }
+        "edit" => {
+            let (long_work, rest) = take_flag(&args[1..], "--long-work");
+            if rest.is_empty() {
+                return Err("catalog edit needs an id, a Trigger key, and a sentence.".into());
+            }
+            if rest.len() == 1 {
+                return Err("catalog edit needs a Trigger key and a sentence.".into());
+            }
+            if rest.len() == 2 {
+                return Err("catalog edit needs a sentence.".into());
+            }
+            let text = rest[2..].join(" ");
+            if rest[0].contains(['\t', '\n', '\r'])
+                || rest[1].contains(['\t', '\n', '\r'])
+                || text.contains(['\t', '\n', '\r'])
+            {
+                return Err("The sentence cannot contain tabs or newlines.".into());
+            }
+            Ok(Command::CatalogEdit {
+                id: rest[0].clone(),
+                key: rest[1].clone(),
+                text,
+                long_work,
+            })
+        }
+        "remove" => {
+            if args.len() != 2 || args[1].is_empty() {
+                return Err("catalog remove needs an id.".into());
+            }
+            if args[1].contains(['\t', '\n', '\r']) {
+                return Err("The catalog id cannot contain tabs or newlines.".into());
+            }
+            Ok(Command::CatalogRemove(args[1].clone()))
+        }
+        _ => Err("catalog needs list, add, edit, or remove.".into()),
     }
-    if args.first().map(String::as_str) != Some("add") {
-        return Err("catalog needs list or add.".into());
-    }
-    let (long_work, rest) = take_flag(&args[1..], "--long-work");
-    if rest.is_empty() {
-        return Err("catalog add needs a Trigger key and a sentence.".into());
-    }
-    if rest.len() == 1 {
-        return Err("catalog add needs a sentence.".into());
-    }
-    let text = rest[1..].join(" ");
-    if text.contains(['\t', '\n', '\r']) || rest[0].contains(['\t', '\n', '\r']) {
-        return Err("The sentence cannot contain tabs or newlines.".into());
-    }
-    Ok(Command::CatalogAdd {
-        key: rest[0].clone(),
-        text,
-        long_work,
-    })
 }
 
 fn parse_skill(args: &[String]) -> Result<Command, String> {
@@ -1262,6 +1692,13 @@ mod tests {
                 text: "A short look.".into(),
                 long_work: false,
             },
+            Command::CatalogEdit {
+                id: "c1".into(),
+                key: "workComplete".into(),
+                text: "Long stretch done.".into(),
+                long_work: true,
+            },
+            Command::CatalogRemove("c1".into()),
             Command::RecentVisits,
             Command::ReminderList,
             Command::ReminderAdd(ReminderCliInput {
@@ -1367,6 +1804,62 @@ mod tests {
         assert_eq!(
             parse_args(&["break-complete".into()]).unwrap(),
             Some(Command::BreakComplete)
+        );
+    }
+
+    #[test]
+    fn installs_skill_and_reports_status_in_home_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "aside-skill-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let before = skill_status_in(&dir);
+        assert_eq!(before.len(), 3);
+        assert!(before.iter().all(|status| !status.installed));
+
+        let path = install_skill_to(&dir, Harness::Cursor).unwrap();
+        assert!(Path::new(&path).is_file());
+        let after = skill_status_in(&dir);
+        assert!(after.iter().find(|s| s.harness == "cursor").unwrap().installed);
+        assert!(!after.iter().find(|s| s.harness == "claude").unwrap().installed);
+        assert!(!after.iter().find(|s| s.harness == "codex").unwrap().installed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writes_windows_launchers_into_bin_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "aside-bin-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        write_windows_launchers(&dir).unwrap();
+        assert!(dir.join("aside.cmd").is_file());
+        assert!(dir.join("aside").is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolves_macos_exe_target_without_self_link() {
+        let exe = env::current_exe().unwrap();
+        let resolved = resolve_macos_exe_target(&exe).unwrap();
+        assert_eq!(resolved, fs::canonicalize(&exe).unwrap());
+    }
+
+    #[test]
+    fn escapes_macos_link_command_safely() {
+        assert_eq!(
+            escape_sh_single_quoted("/Applications/My's Aside.app/Contents/MacOS/aside"),
+            "'/Applications/My'\"'\"'s Aside.app/Contents/MacOS/aside'"
+        );
+        assert_eq!(
+            escape_applescript_string(r#"ln -sf "a\b" /usr/local/bin/aside"#),
+            r#"ln -sf \"a\\b\" /usr/local/bin/aside"#
         );
     }
 }

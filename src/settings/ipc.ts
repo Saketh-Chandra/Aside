@@ -94,12 +94,15 @@ export async function testAuthoredAppearance(input: {
 }
 
 const catalogLineSchema = z.object({
+  id: z.string().min(1),
   key: z.enum(LINE_CATALOG_KEYS),
   text: z.string().min(1),
   longWork: z.boolean().optional().default(false),
 });
 
-export async function loadLineCatalogAdditions() {
+export type CatalogLine = z.infer<typeof catalogLineSchema>;
+
+export async function loadLineCatalogAdditions(): Promise<CatalogLine[]> {
   return z.array(catalogLineSchema).parse(await invoke("get_line_catalog_additions"));
 }
 
@@ -107,8 +110,21 @@ export async function addLineCatalogSentence(input: {
   key: (typeof LINE_CATALOG_KEYS)[number];
   text: string;
   longWork: boolean;
-}) {
+}): Promise<CatalogLine> {
   return catalogLineSchema.parse(await invoke("add_line_catalog_sentence", input));
+}
+
+export async function updateLineCatalogSentence(input: {
+  id: string;
+  key: (typeof LINE_CATALOG_KEYS)[number];
+  text: string;
+  longWork: boolean;
+}): Promise<CatalogLine> {
+  return catalogLineSchema.parse(await invoke("update_line_catalog_sentence", input));
+}
+
+export async function removeLineCatalogSentence(id: string): Promise<CatalogLine> {
+  return catalogLineSchema.parse(await invoke("remove_line_catalog_sentence", { id }));
 }
 
 export async function getLineCatalogAdditions() {
@@ -232,6 +248,43 @@ export async function setPersonalReminderEnabled(
 
 export async function removePersonalReminder(id: string): Promise<PersonalReminder> {
   return personalReminderSchema.parse(await invoke("remove_personal_reminder", { id }));
+}
+
+export const HARNESS_IDS = ["cursor", "claude", "codex"] as const;
+export type HarnessId = (typeof HARNESS_IDS)[number];
+
+const skillStatusSchema = z.object({
+  harness: z.enum(HARNESS_IDS),
+  path: z.string().min(1),
+  installed: z.boolean(),
+});
+
+export type SkillStatus = z.infer<typeof skillStatusSchema>;
+
+export async function loadSkillStatus(): Promise<SkillStatus[]> {
+  return z.array(skillStatusSchema).parse(await invoke("get_skill_status"));
+}
+
+export async function installAsideSkill(harness: HarnessId): Promise<SkillStatus> {
+  return skillStatusSchema.parse(await invoke("install_aside_skill", { harness }));
+}
+
+const cliStatusSchema = z.object({
+  platform: z.enum(["windows", "macos", "other"]),
+  targetPath: z.string(),
+  exePath: z.string(),
+  installed: z.boolean(),
+  detail: z.string(),
+});
+
+export type CliStatus = z.infer<typeof cliStatusSchema>;
+
+export async function loadCliStatus(): Promise<CliStatus> {
+  return cliStatusSchema.parse(await invoke("get_cli_status"));
+}
+
+export async function installAsideCli(): Promise<CliStatus> {
+  return cliStatusSchema.parse(await invoke("install_aside_cli"));
 }
 
 export function exportDiagnosticLog(): Promise<string> {

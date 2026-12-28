@@ -239,41 +239,56 @@ fn perform(app: &AppHandle, command: &Command) -> Result<Job, String> {
         }
         Command::ReminderAdd(input) => {
             let runtime = app.state::<crate::Runtime>();
-            Job::Ready(reminder_outcome(
-                "reminder",
-                crate::personal::apply_add(&runtime, reminder_input(input, true)),
-            ))
+            Job::Ready(
+                reminder_outcome(
+                    "reminder",
+                    crate::personal::apply_add(&runtime, reminder_input(input, true)),
+                )
+                .field("action", "add"),
+            )
         }
         Command::ReminderEdit { id, input } => {
             let runtime = app.state::<crate::Runtime>();
             let enabled = crate::personal::find(&crate::lock(&runtime.personal), id)
                 .map(|reminder| reminder.enabled)
                 .unwrap_or(true);
-            Job::Ready(reminder_outcome(
-                "reminder",
-                crate::personal::apply_update(&runtime, id, reminder_input(input, enabled)),
-            ))
+            Job::Ready(
+                reminder_outcome(
+                    "reminder",
+                    crate::personal::apply_update(&runtime, id, reminder_input(input, enabled)),
+                )
+                .field("action", "edit"),
+            )
         }
         Command::ReminderOn(id) => {
             let runtime = app.state::<crate::Runtime>();
-            Job::Ready(reminder_outcome(
-                "reminder",
-                crate::personal::apply_enabled(&runtime, id, true),
-            ))
+            Job::Ready(
+                reminder_outcome(
+                    "reminder",
+                    crate::personal::apply_enabled(&runtime, id, true),
+                )
+                .field("action", "on"),
+            )
         }
         Command::ReminderOff(id) => {
             let runtime = app.state::<crate::Runtime>();
-            Job::Ready(reminder_outcome(
-                "reminder",
-                crate::personal::apply_enabled(&runtime, id, false),
-            ))
+            Job::Ready(
+                reminder_outcome(
+                    "reminder",
+                    crate::personal::apply_enabled(&runtime, id, false),
+                )
+                .field("action", "off"),
+            )
         }
         Command::ReminderRemove(id) => {
             let runtime = app.state::<crate::Runtime>();
-            Job::Ready(reminder_outcome(
-                "reminder",
-                crate::personal::apply_remove(&runtime, id),
-            ))
+            Job::Ready(
+                reminder_outcome(
+                    "reminder",
+                    crate::personal::apply_remove(&runtime, id),
+                )
+                .field("action", "remove"),
+            )
         }
         Command::CatalogAdd {
             key,
@@ -285,6 +300,34 @@ fn perform(app: &AppHandle, command: &Command) -> Result<Job, String> {
             drop(runtime);
             Job::Ready(match result {
                 Ok(line) => Outcome::ok("catalog").field("line", line),
+                Err(message) => Outcome::fail("catalog", message),
+            })
+        }
+        Command::CatalogEdit {
+            id,
+            key,
+            text,
+            long_work,
+        } => {
+            let runtime = app.state::<crate::Runtime>();
+            let result =
+                crate::catalog::update_line(&runtime.data_dir, id, key, text, *long_work);
+            drop(runtime);
+            Job::Ready(match result {
+                Ok(line) => Outcome::ok("catalog")
+                    .field("action", "edit")
+                    .field("line", line),
+                Err(message) => Outcome::fail("catalog", message),
+            })
+        }
+        Command::CatalogRemove(id) => {
+            let runtime = app.state::<crate::Runtime>();
+            let result = crate::catalog::remove_line(&runtime.data_dir, id);
+            drop(runtime);
+            Job::Ready(match result {
+                Ok(line) => Outcome::ok("catalog")
+                    .field("action", "remove")
+                    .field("line", line),
                 Err(message) => Outcome::fail("catalog", message),
             })
         }

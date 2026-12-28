@@ -59,7 +59,7 @@ aside resume-appearances --json
 
 `aside settings` prints the current settings. `aside settings set <key> <value>` changes one. Keys are `work-minutes`, `break-minutes`, `snooze-minutes`, `random-enabled`, `active-start`, `active-end`, `interval-min`, `interval-max`, `daily-cap`, `cooldown`, `water-enabled`, `water-minutes`, `break-enabled`, `break-active-minutes`, and `away-minutes`. `active-start` and `active-end` are minutes from midnight. `random-enabled`, `water-enabled`, and `break-enabled` are `true` or `false`.
 
-`aside catalog add <key> <sentence>` adds a Line catalog sentence. Keys are `testAppearance`, `workComplete`, `breakComplete`, `aside`, `water`, `takeBreak`, and `personalReminder`. `--long-work` is only for `workComplete`. `personalReminder` is a framing line; the bubble still shows the person's text.
+`aside catalog list --json` lists added Line catalog sentences and their ids. `aside catalog add <key> <sentence>` adds one, `aside catalog edit <id> <key> <sentence>` updates one, and `aside catalog remove <id>` deletes one. Keys are `testAppearance`, `workComplete`, `breakComplete`, `aside`, `water`, `takeBreak`, and `personalReminder`. `--long-work` is only for `workComplete`. `personalReminder` is a framing line; the bubble still shows the person's text.
 
 `aside reminder list --json` lists Personal reminders. `aside reminder add "<text>" --at HH:MM` needs one of `--once YYYY-MM-DD`, `--daily`, `--weekdays`, or `--weekly mon,wed`. `--no-work` waits until Work ends. `aside reminder edit <id>` takes the same flags. `aside reminder on <id>`, `off <id>`, and `remove <id>` change one. `aside` cannot fire a Personal reminder.
 

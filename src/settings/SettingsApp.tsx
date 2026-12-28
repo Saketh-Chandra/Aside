@@ -15,11 +15,13 @@ import {
 import { CharactersSection } from "./CharactersSection";
 import { LineCatalogSection } from "./LineCatalogSection";
 import { PersonalRemindersSection } from "./PersonalRemindersSection";
+import { CliSetupSection } from "./CliSetupSection";
+import { SkillSection } from "./SkillSection";
 import { timerSnapshotSchema, type TimerSnapshot } from "./schema";
 import { characterInventorySchema, type CharacterInventory } from "./characters";
 import { messageOf } from "./errors";
 
-type Page = "settings" | "reminders" | "visits";
+type Page = "settings" | "reminders" | "visits" | "cli";
 
 type FormState = {
   workMinutes: string;
@@ -243,6 +245,9 @@ export function SettingsApp() {
         <NavButton current={page} id="visits" onSelect={setPage}>
           Recent visits
         </NavButton>
+        <NavButton current={page} id="cli" onSelect={setPage}>
+          CLI & skills
+        </NavButton>
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -430,9 +435,9 @@ export function SettingsApp() {
                 <p className="text-sm text-muted-foreground">No Recent visits yet.</p>
               ) : (
                 <ul className="space-y-2">
-                  {visits.map((visit) => (
+                  {visits.map((visit, index) => (
                     <li
-                      key={`${visit.atUtcMs}-${visit.trigger}-${visit.outcome}`}
+                      key={`${visit.atUtcMs}-${visit.trigger}-${visit.outcome}-${index}`}
                       className="rounded-2xl border border-border bg-card px-4 py-3 text-sm"
                     >
                       <p>
@@ -448,11 +453,24 @@ export function SettingsApp() {
             </>
           ) : null}
 
+          {page === "cli" ? (
+            <>
+              <header className="space-y-1">
+                <h1 className="text-xl font-medium">CLI & skills</h1>
+                <p className="text-sm text-muted-foreground">
+                  Set up the local aside command and install the skill into your AI harnesses. Changes apply right away.
+                </p>
+              </header>
+              <CliSetupSection onNotice={setNotice} onError={setError} />
+              <SkillSection onNotice={setNotice} onError={setError} />
+            </>
+          ) : null}
+
           {error ? <p className="text-sm whitespace-pre-line text-destructive">{error}</p> : null}
           {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
         </div>
 
-        {page !== "visits" ? (
+        {page === "settings" || page === "reminders" ? (
           <div className="flex shrink-0 items-center justify-end border-t border-border px-6 py-3">
             <Button disabled={saving || !dirty} onClick={() => void onSave()}>
               {saving ? "Saving" : "Save"}

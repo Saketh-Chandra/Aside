@@ -1157,14 +1157,14 @@ fn resolved_from(record: &CharacterRecord) -> Result<ResolvedCharacter, String> 
 
 fn package_format_doc_path(app: &AppHandle) -> PathBuf {
     if let Ok(path) = app.path().resolve(
-        "CHARACTER_PACKAGE_FORMAT_1.md",
+        "CHARACTER_PACKAGE_FORMAT_4.md",
         tauri::path::BaseDirectory::Resource,
     ) {
         if path.exists() {
             return path;
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../Docs/CHARACTER_PACKAGE_FORMAT_1.md")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../Docs/CHARACTER_PACKAGE_FORMAT_4.md")
 }
 
 pub(crate) fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
