@@ -37,6 +37,22 @@ export function reportSettingsReady() {
   return invoke("settings_ready");
 }
 
+export function reportOnboardingReady() {
+  return invoke("onboarding_ready");
+}
+
+export function openOnboarding() {
+  return invoke("open_onboarding");
+}
+
+export function openSettingsWindow() {
+  return invoke("open_settings_window");
+}
+
+export async function completeOnboarding(): Promise<Settings> {
+  return settingsSchema.parse(await invoke("complete_onboarding"));
+}
+
 export function triggerTestAppearance(): Promise<void> {
   return invoke("trigger_test_appearance");
 }

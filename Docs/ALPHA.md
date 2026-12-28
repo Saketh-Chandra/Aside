@@ -8,7 +8,9 @@ Windows may show SmartScreen: "Windows protected your PC." The installer and `as
 
 macOS may say the app is from an unidentified developer, or that it is damaged. The `.app` is unsigned and not notarized. Control-click the app, choose **Open**, then **Open** again. If macOS still blocks it, open **System Settings → Privacy & Security** and choose **Open Anyway**.
 
-Aside then sits in the menu bar or system tray. On Windows 11, the tray icon can sit behind **Show hidden icons**. The window stays hidden until a visit.
+Aside opens a short first-run onboarding window once so you can meet Scout, confirm basic focus and startup settings, and optionally set up the `aside` command and harness skill. Every step can be skipped, and you can reopen it later from **Settings → General → Advanced & diagnostics**.
+
+After onboarding finishes or is skipped, Aside sits in the menu bar or system tray. On Windows 11, the tray icon can sit behind **Show hidden icons**. The window stays hidden until a visit, and automatic visits wait until onboarding is finished or skipped.
 
 ## Privacy
 

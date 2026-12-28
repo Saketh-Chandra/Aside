@@ -281,8 +281,8 @@ export function AuthorCharacter({
           : "Choose a GLB, name the Character, and map idle, talk, and entrance Clips."
       }
     >
-      <div className="space-y-3.5 px-4 py-3.5">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-4 px-4 py-4">
+        <div className="flex items-center justify-between gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void onPick()}>
             {sourceGlb ? "Choose a different GLB" : "Choose GLB"}
           </Button>
@@ -292,9 +292,14 @@ export function AuthorCharacter({
         </div>
 
         {sourceGlb ? (
-          <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
-            {sourceGlb}
-          </p>
+          <div
+            title={sourceGlb}
+            className="rounded-[var(--control-radius)] border border-border bg-muted/40 px-2.5 py-1.5"
+          >
+            <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+              {sourceGlb}
+            </p>
+          </div>
         ) : null}
         {clipError ? <p className="text-xs text-destructive">{clipError}</p> : null}
 
@@ -333,7 +338,7 @@ export function AuthorCharacter({
           />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid items-end gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_13rem]">
           <ClipSelect
             id="author-idle"
             label="Idle"
@@ -390,7 +395,7 @@ export function AuthorCharacter({
           </p>
         )}
 
-        <div className="flex flex-wrap gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
           <Button size="sm" disabled={busy || !ready} onClick={() => void onSave()}>
             {editing ? "Save" : "Add Character"}
           </Button>
@@ -400,7 +405,10 @@ export function AuthorCharacter({
             disabled={busy || !canPreview}
             onClick={() => void onTest()}
           >
-            Test Appearance
+            Preview appearance
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
+            Cancel
           </Button>
         </div>
 

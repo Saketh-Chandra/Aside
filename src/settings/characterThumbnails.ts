@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { abortSignalForLoad, loadPackage } from "../character/loadPackage";
 import { hideAppearanceProps } from "../three/prepareCharacter";
 
-const CACHE_PREFIX = "aside.thumb.v1:";
+const CACHE_PREFIX = "aside.thumb.v2:";
 const FAILED_SENTINEL = "__failed__";
 const THUMB_SIZE = 112;
 const TARGET_HEIGHT = 2.0;
@@ -159,11 +159,14 @@ async function drainQueue(): Promise<void> {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 40);
 
-    scene.add(new THREE.HemisphereLight(0xf6f8ff, 0x3b404d, 1.55));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
+    scene.add(new THREE.HemisphereLight(0xf6f8ff, 0x5c6478, 2.0));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.35);
     keyLight.position.set(2.5, 4.5, 3.8);
     scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0x9cb4ff, 0.85);
+    const fillLight = new THREE.DirectionalLight(0xdce6ff, 0.95);
+    fillLight.position.set(-2.5, 1.8, 3.2);
+    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight(0x9cb4ff, 1.35);
     rimLight.position.set(-2.5, 2.2, -3);
     scene.add(rimLight);
 

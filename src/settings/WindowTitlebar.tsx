@@ -16,7 +16,17 @@ export function isMacPlatform(): boolean {
   return /mac/i.test(navigator.platform || navigator.userAgent);
 }
 
-export function WindowTitlebar({ title }: { title: string }) {
+export function WindowTitlebar({
+  title,
+  section = "Settings",
+  showMaximize = true,
+  onClose: customOnClose,
+}: {
+  title: string;
+  section?: string;
+  showMaximize?: boolean;
+  onClose?: () => void;
+}) {
   const mac = isMacPlatform();
   const [maximized, setMaximized] = useState(false);
 
@@ -84,6 +94,10 @@ export function WindowTitlebar({ title }: { title: string }) {
   }
 
   async function onClose() {
+    if (customOnClose) {
+      customOnClose();
+      return;
+    }
     try {
       await getCurrentWindow().close();
     } catch {
@@ -101,13 +115,16 @@ export function WindowTitlebar({ title }: { title: string }) {
     >
       <div
         data-tauri-drag-region
-        className="flex min-w-0 flex-1 items-center gap-2 text-[0.8125rem]"
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-2 text-[0.8125rem]",
+          mac && "pl-[var(--window-controls-left)]",
+        )}
       >
         <span
           data-tauri-drag-region
           className="font-medium text-muted-foreground"
         >
-          Settings
+          {section}
         </span>
         <span
           aria-hidden="true"
@@ -134,18 +151,20 @@ export function WindowTitlebar({ title }: { title: string }) {
           >
             <HugeiconsIcon icon={MinusSignIcon} className="size-3.5" strokeWidth={1.8} />
           </button>
-          <button
-            type="button"
-            aria-label={maximized ? "Restore window" : "Maximize window"}
-            onClick={() => void onToggleMaximize()}
-            className="flex h-full w-11 cursor-pointer items-center justify-center text-muted-foreground transition-colors outline-none hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          >
-            <HugeiconsIcon
-              icon={maximized ? MaximizeScreenIcon : SquareIcon}
-              className="size-3"
-              strokeWidth={1.8}
-            />
-          </button>
+          {showMaximize ? (
+            <button
+              type="button"
+              aria-label={maximized ? "Restore window" : "Maximize window"}
+              onClick={() => void onToggleMaximize()}
+              className="flex h-full w-11 cursor-pointer items-center justify-center text-muted-foreground transition-colors outline-none hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            >
+              <HugeiconsIcon
+                icon={maximized ? MaximizeScreenIcon : SquareIcon}
+                className="size-3"
+                strokeWidth={1.8}
+              />
+            </button>
+          ) : null}
           <button
             type="button"
             aria-label="Close window"

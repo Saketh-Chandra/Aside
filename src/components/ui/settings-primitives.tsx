@@ -170,8 +170,8 @@ export function SegmentedControl<T extends string>({
             className={cn(
               "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[calc(var(--control-radius)-0.125rem)] px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               checked
-                ? "bg-card text-foreground shadow-[0_1px_1px_rgba(0,0,0,0.06)] dark:bg-secondary dark:shadow-none"
-                : "text-muted-foreground hover:text-foreground",
+                ? "bg-card text-foreground shadow-[0_1px_1px_rgba(0,0,0,0.08)] ring-1 ring-black/5 dark:bg-accent dark:text-foreground dark:shadow-none dark:ring-white/12"
+                : "text-foreground/65 hover:text-foreground",
             )}
           >
             {option.icon ? (

@@ -101,23 +101,23 @@ body,
   color: oklch(0.955 0 0);
 
   /* True obsidian depth matching T3 Code: lifted charcoal sidebar, pure deep well, subtle dark cards */
-  --background: oklch(0.065 0 0);
+  --background: oklch(0.08 0 0);
   --foreground: oklch(0.945 0 0);
-  --card: oklch(0.115 0 0);
+  --card: oklch(0.135 0 0);
   --card-foreground: oklch(0.945 0 0);
-  --popover: oklch(0.15 0 0);
+  --popover: oklch(0.165 0 0);
   --popover-foreground: oklch(0.945 0 0);
   --primary: oklch(0.94 0 0);
   --primary-foreground: oklch(0.12 0 0);
-  --secondary: oklch(0.19 0 0);
+  --secondary: oklch(0.21 0 0);
   --secondary-foreground: oklch(0.945 0 0);
-  --muted: oklch(0.175 0 0);
-  --muted-foreground: oklch(0.60 0 0);
-  --accent: oklch(0.205 0 0);
+  --muted: oklch(0.19 0 0);
+  --muted-foreground: oklch(0.66 0 0);
+  --accent: oklch(0.23 0 0);
   --accent-foreground: oklch(0.955 0 0);
   --destructive: oklch(0.68 0.2 22);
-  --border: oklch(1 0 0 / 7.5%);
-  --input: oklch(1 0 0 / 11%);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 13%);
   --ring: oklch(0.62 0.21 266);
 
   --brand: oklch(0.61 0.21 266);

@@ -13,6 +13,7 @@ export function CharacterAvatar({
   version,
   source,
   size = "md",
+  frameless = false,
   className,
 }: {
   id: string;
@@ -20,6 +21,7 @@ export function CharacterAvatar({
   version?: string | null;
   source: string;
   size?: "sm" | "md";
+  frameless?: boolean;
   className?: string;
 }) {
   const key = thumbnailCacheKey(id, version, source);
@@ -53,7 +55,9 @@ export function CharacterAvatar({
   return (
     <div
       className={cn(
-        "relative flex shrink-0 items-center justify-center overflow-hidden rounded-[var(--control-radius)] border border-border bg-muted/40 dark:bg-white/[0.04]",
+        "relative flex shrink-0 items-center justify-center overflow-hidden",
+        !frameless &&
+          "rounded-[var(--control-radius)] border border-border bg-muted/40 dark:bg-white/[0.04]",
         boxClass,
         className,
       )}

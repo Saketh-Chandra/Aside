@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 5;
+pub const ONBOARDING_VERSION: u32 = 1;
 pub const DEFAULT_WORK_MINUTES: u32 = 25;
 pub const DEFAULT_BREAK_MINUTES: u32 = 5;
 pub const DEFAULT_SNOOZE_MINUTES: u32 = 60;
@@ -63,6 +64,10 @@ pub struct Settings {
     pub away_minutes: u32,
     #[serde(default = "default_start_hidden")]
     pub start_hidden: bool,
+    #[serde(default)]
+    pub onboarding_completed_at: Option<String>,
+    #[serde(default)]
+    pub onboarding_version: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,11 +164,29 @@ impl Default for Settings {
             break_active_minutes: DEFAULT_BREAK_ACTIVE_MINUTES,
             away_minutes: DEFAULT_AWAY_MINUTES,
             start_hidden: DEFAULT_START_HIDDEN,
+            onboarding_completed_at: None,
+            onboarding_version: 0,
         }
     }
 }
 
 impl Settings {
+    pub fn is_onboarding_complete(&self) -> bool {
+        self.onboarding_completed_at.is_some()
+    }
+
+    pub fn mark_onboarding_complete(&mut self, completed_at: String) {
+        self.onboarding_completed_at = Some(completed_at);
+        self.onboarding_version = ONBOARDING_VERSION;
+    }
+
+    pub fn apply_input(&self, input: SettingsInput) -> Result<Self, String> {
+        let mut next = Self::from_input(input)?;
+        next.onboarding_completed_at = self.onboarding_completed_at.clone();
+        next.onboarding_version = self.onboarding_version;
+        Ok(next)
+    }
+
     pub fn with_field(&self, key: &str, value: &str) -> Result<Self, String> {
         let mut input = SettingsInput {
             work_minutes: self.work_minutes,
@@ -217,7 +240,7 @@ impl Settings {
                 );
             }
         }
-        Self::from_input(input)
+        self.apply_input(input)
     }
 
     pub fn from_input(input: SettingsInput) -> Result<Self, String> {
@@ -261,6 +284,8 @@ impl Settings {
             break_active_minutes,
             away_minutes,
             start_hidden: input.start_hidden,
+            onboarding_completed_at: None,
+            onboarding_version: 0,
         })
     }
 
@@ -275,12 +300,31 @@ impl Settings {
         if self.schema_version != 1
             && self.schema_version != 2
             && self.schema_version != 3
+            && self.schema_version != 4
             && self.schema_version != SETTINGS_SCHEMA_VERSION
         {
             return Self::default();
         }
 
-        Self::from_input(SettingsInput {
+        let is_legacy_schema = self.schema_version < SETTINGS_SCHEMA_VERSION;
+        let onboarding_completed_at = self.onboarding_completed_at.or_else(|| {
+            if is_legacy_schema {
+                Some(chrono::Utc::now().to_rfc3339())
+            } else {
+                None
+            }
+        });
+        let onboarding_version = if onboarding_completed_at.is_some() {
+            if self.onboarding_version == 0 {
+                ONBOARDING_VERSION
+            } else {
+                self.onboarding_version
+            }
+        } else {
+            0
+        };
+
+        let mut next = Self::from_input(SettingsInput {
             work_minutes: self.work_minutes,
             break_minutes: self.break_minutes,
             snooze_minutes: self.snooze_minutes,
@@ -298,7 +342,10 @@ impl Settings {
             away_minutes: self.away_minutes,
             start_hidden: self.start_hidden,
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+        next.onboarding_completed_at = onboarding_completed_at;
+        next.onboarding_version = onboarding_version;
+        next
     }
 
     pub fn duration_for(&self, phase: crate::pomodoro::IntervalPhase) -> u32 {
@@ -432,6 +479,9 @@ mod tests {
         assert_eq!(settings.break_active_minutes, 50);
         assert_eq!(settings.away_minutes, 5);
         assert!(settings.start_hidden);
+        assert_eq!(settings.onboarding_completed_at, None);
+        assert_eq!(settings.onboarding_version, 0);
+        assert!(!settings.is_onboarding_complete());
     }
 
     #[test]
@@ -444,7 +494,54 @@ mod tests {
         assert_eq!(settings.work_minutes, 40);
         assert_eq!(settings.water_minutes, 45);
         assert!(settings.start_hidden);
+        assert!(settings.is_onboarding_complete());
+        assert_eq!(settings.onboarding_version, ONBOARDING_VERSION);
         assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn v4_file_migrates_as_onboarding_complete() {
+        let parsed: Settings = serde_json::from_str(
+            r#"{"schemaVersion":4,"workMinutes":30,"breakMinutes":5,"snoozeMinutes":60,"randomEnabled":true,"randomActiveStartMinutes":540,"randomActiveEndMinutes":1080,"randomIntervalMinMinutes":25,"randomIntervalMaxMinutes":55,"randomDailyCap":6,"randomCooldownMinutes":20,"waterEnabled":true,"waterMinutes":60,"breakEnabled":true,"breakActiveMinutes":50,"awayMinutes":5,"startHidden":false}"#,
+        )
+        .unwrap();
+        let settings = parsed.validated_or_default();
+        assert_eq!(settings.work_minutes, 30);
+        assert!(!settings.start_hidden);
+        assert!(settings.is_onboarding_complete());
+        assert_eq!(settings.onboarding_version, ONBOARDING_VERSION);
+        assert_eq!(settings.schema_version, SETTINGS_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn v5_file_preserves_incomplete_and_complete_onboarding_state() {
+        let incomplete: Settings = serde_json::from_str(
+            r#"{"schemaVersion":5,"workMinutes":25,"breakMinutes":5,"snoozeMinutes":60,"onboardingCompletedAt":null,"onboardingVersion":0}"#,
+        )
+        .unwrap();
+        let incomplete = incomplete.validated_or_default();
+        assert!(!incomplete.is_onboarding_complete());
+        assert_eq!(incomplete.onboarding_version, 0);
+
+        let complete: Settings = serde_json::from_str(
+            r#"{"schemaVersion":5,"workMinutes":25,"breakMinutes":5,"snoozeMinutes":60,"onboardingCompletedAt":"2026-12-28T10:00:00Z","onboardingVersion":1}"#,
+        )
+        .unwrap();
+        let complete = complete.validated_or_default();
+        assert!(complete.is_onboarding_complete());
+        assert_eq!(
+            complete.onboarding_completed_at.as_deref(),
+            Some("2026-12-28T10:00:00Z")
+        );
+        assert_eq!(complete.onboarding_version, 1);
+
+        let updated = complete.with_field("work-minutes", "45").unwrap();
+        assert_eq!(updated.work_minutes, 45);
+        assert_eq!(
+            updated.onboarding_completed_at.as_deref(),
+            Some("2026-12-28T10:00:00Z")
+        );
+        assert_eq!(updated.onboarding_version, 1);
     }
 
     #[test]

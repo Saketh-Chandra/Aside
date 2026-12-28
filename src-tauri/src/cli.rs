@@ -49,19 +49,22 @@ impl UsageError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invocation {
     pub json: bool,
+    pub no_onboarding: bool,
     pub request: Result<Request, UsageError>,
 }
 
-/// `--json`, `--help`, and `--version` count anywhere on the line, so a
-/// sentence or path cannot be one of those words.
+/// `--json`, `--help`, `--version`, and `--no-onboarding` count anywhere on
+/// the line, so a sentence or path cannot be one of those words.
 pub fn parse_invocation(args: &[String]) -> Invocation {
     let mut json = false;
+    let mut no_onboarding = false;
     let mut help = false;
     let mut version = false;
     let mut rest = Vec::new();
     for arg in args {
         match arg.as_str() {
             "--json" => json = true,
+            "--no-onboarding" => no_onboarding = true,
             "--help" | "-h" => help = true,
             "--version" => version = true,
             _ => rest.push(arg.clone()),
@@ -89,7 +92,11 @@ pub fn parse_invocation(args: &[String]) -> Invocation {
             }),
         }
     };
-    Invocation { json, request }
+    Invocation {
+        json,
+        no_onboarding,
+        request,
+    }
 }
 
 pub fn help_outcome(topic: Option<&str>) -> Outcome {

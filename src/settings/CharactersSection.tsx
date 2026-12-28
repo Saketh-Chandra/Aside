@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  ArrowUpRight01Icon,
   CancelCircleIcon,
   CheckmarkCircle02Icon,
   Copy01Icon,
@@ -267,7 +268,7 @@ export function CharactersSection({
     <div className="space-y-6">
       <PageHeader
         title="Characters"
-        description="The selected Character makes every visit. Drag the preview to inspect."
+        description="The selected Character makes every visit."
         actions={
           <>
             <Button
@@ -279,7 +280,12 @@ export function CharactersSection({
               <HugeiconsIcon icon={PlusSignIcon} className="size-3.5" strokeWidth={2} />
               Add from a model
             </Button>
-            <Button size="sm" disabled={busy} onClick={() => void onImport()}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void onImport()}
+            >
               <HugeiconsIcon icon={Folder01Icon} className="size-3.5" strokeWidth={1.8} />
               Import folder
             </Button>
@@ -302,9 +308,6 @@ export function CharactersSection({
                   <h3 className="truncate text-[1rem] leading-6 font-semibold text-foreground">
                     {selectedCharacter.displayName}
                   </h3>
-                  <Badge variant="brand" dot>
-                    Selected
-                  </Badge>
                   {!selectedCharacter.available ? (
                     <Badge variant="warning">Unavailable</Badge>
                   ) : null}
@@ -347,7 +350,7 @@ export function CharactersSection({
                   onClick={() => void onTestVisit()}
                 >
                   <HugeiconsIcon icon={PlayIcon} className="size-3.5" strokeWidth={2} />
-                  Test appearance
+                  Make an appearance
                 </Button>
                 {selectedCharacter.source === "imported" ? (
                   <Button
@@ -455,10 +458,15 @@ export function CharactersSection({
       <div className="px-0.5">
         <button
           type="button"
-          className="cursor-pointer text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          className="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
           onClick={() => void openPackageFormatDocs()}
         >
-          Character Package format
+          <span>Character Package format</span>
+          <HugeiconsIcon
+            icon={ArrowUpRight01Icon}
+            className="size-3"
+            strokeWidth={1.8}
+          />
         </button>
       </div>
 
@@ -556,7 +564,7 @@ function CompactCharacterRow({
             Select
           </Button>
         ) : null}
-        {overflow}
+        {overflow ?? <span aria-hidden="true" className="size-7 shrink-0" />}
       </div>
     </div>
   );
