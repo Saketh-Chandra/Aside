@@ -16,7 +16,9 @@ pub struct TrayHandles {
     pub icon: TrayIcon<Wry>,
     pub status: MenuItem<Wry>,
     pub start_pause: MenuItem<Wry>,
+    pub reset: MenuItem<Wry>,
     pub snooze: MenuItem<Wry>,
+    pub send_away: MenuItem<Wry>,
     pub character_fox: Option<CheckMenuItem<Wry>>,
     pub character_spider_man: Option<CheckMenuItem<Wry>>,
 }
@@ -24,15 +26,8 @@ pub struct TrayHandles {
 pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
     let status = MenuItem::with_id(app, "status", "Work ready", false, None::<&str>)?;
     let start_pause = MenuItem::with_id(app, "start-pause", "Start work", true, None::<&str>)?;
-    let reset = MenuItem::with_id(app, "reset", "Reset", true, None::<&str>)?;
-    let snooze = MenuItem::with_id(
-        app,
-        "snooze",
-        "Snooze appearances for 1 hour",
-        true,
-        None::<&str>,
-    )?;
-    let separator_schedule = PredefinedMenuItem::separator(app)?;
+    let reset = MenuItem::with_id(app, "reset", "Reset", false, None::<&str>)?;
+    let separator_stage = PredefinedMenuItem::separator(app)?;
     let test_item = MenuItem::with_id(
         app,
         "test-appearance",
@@ -40,17 +35,15 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
         true,
         None::<&str>,
     )?;
-    let test_random = if cfg!(debug_assertions) {
-        Some(MenuItem::with_id(
-            app,
-            "test-random",
-            "Make a random appearance",
-            true,
-            None::<&str>,
-        )?)
-    } else {
-        None
-    };
+    let send_away = MenuItem::with_id(
+        app,
+        "send-away",
+        "Send them on their way",
+        false,
+        None::<&str>,
+    )?;
+    let snooze = MenuItem::with_id(app, "snooze", "Snooze for 1 hour", true, None::<&str>)?;
+
     let character_fox = if cfg!(debug_assertions) {
         Some(CheckMenuItem::with_id(
             app,
@@ -75,26 +68,43 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
     } else {
         None
     };
-    let character_menu = if let (Some(fox), Some(spider)) =
-        (character_fox.as_ref(), character_spider_man.as_ref())
-    {
+
+    let debug_menu = if cfg!(debug_assertions) {
+        let test_random = MenuItem::with_id(
+            app,
+            "test-random",
+            "Make a random appearance",
+            true,
+            None::<&str>,
+        )?;
+        let character_menu = if let (Some(fox), Some(spider)) =
+            (character_fox.as_ref(), character_spider_man.as_ref())
+        {
+            Some(Submenu::with_id_and_items(
+                app,
+                "character",
+                "Character",
+                true,
+                &[fox as &dyn IsMenuItem<Wry>, spider as &dyn IsMenuItem<Wry>],
+            )?)
+        } else {
+            None
+        };
+        let mut debug_items: Vec<&dyn IsMenuItem<Wry>> = vec![&test_random];
+        if let Some(submenu) = character_menu.as_ref() {
+            debug_items.push(submenu);
+        }
         Some(Submenu::with_id_and_items(
             app,
-            "character",
-            "Character",
+            "debug",
+            "Debug",
             true,
-            &[fox as &dyn IsMenuItem<Wry>, spider as &dyn IsMenuItem<Wry>],
+            &debug_items,
         )?)
     } else {
         None
     };
-    let send_away = MenuItem::with_id(
-        app,
-        "send-away",
-        "Send them on their way",
-        true,
-        None::<&str>,
-    )?;
+
     let separator_app = PredefinedMenuItem::separator(app)?;
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -103,17 +113,14 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
         &status,
         &start_pause,
         &reset,
-        &snooze,
-        &separator_schedule,
+        &separator_stage,
         &test_item,
+        &send_away,
+        &snooze,
     ];
-    if let Some(item) = test_random.as_ref() {
-        items.push(item);
+    if let Some(menu) = debug_menu.as_ref() {
+        items.push(menu);
     }
-    if let Some(item) = character_menu.as_ref() {
-        items.push(item);
-    }
-    items.push(&send_away);
     items.push(&separator_app);
     items.push(&settings);
     items.push(&quit);
@@ -156,7 +163,9 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
         icon: tray_icon,
         status,
         start_pause,
+        reset,
         snooze,
+        send_away,
         character_fox,
         character_spider_man,
     })
@@ -169,6 +178,7 @@ pub fn refresh_tray(app: &AppHandle) {
         pomodoro.snapshot(Instant::now(), SystemTime::now())
     };
     let snooze_minutes = lock(&runtime.settings).snooze_minutes;
+    let presenting = lock(&runtime.appearance).is_presenting();
     let tray_guard = lock(&runtime.tray);
     let Some(tray) = tray_guard.as_ref() else {
         return;
@@ -187,6 +197,8 @@ pub fn refresh_tray(app: &AppHandle) {
 
     let _ = tray.status.set_text(&snapshot.label);
     let _ = tray.start_pause.set_text(&start_text);
+    let _ = tray.reset.set_enabled(snapshot.status != TimerStatus::Ready);
+    let _ = tray.send_away.set_enabled(presenting);
     let _ = tray.snooze.set_text(&snooze_text);
     let _ = tray
         .icon

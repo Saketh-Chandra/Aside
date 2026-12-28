@@ -472,12 +472,12 @@ pub fn format_snooze_action(minutes: u32) -> String {
     if minutes % 60 == 0 {
         let hours = minutes / 60;
         if hours == 1 {
-            "Snooze appearances for 1 hour".into()
+            "Snooze for 1 hour".into()
         } else {
-            format!("Snooze appearances for {hours} hours")
+            format!("Snooze for {hours} hours")
         }
     } else {
-        format!("Snooze appearances for {minutes} minutes")
+        format!("Snooze for {minutes} minutes")
     }
 }
 

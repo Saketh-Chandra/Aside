@@ -1,5 +1,19 @@
 import { useEffect, useState } from "react";
+import { BellIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import {
+  EmptyState,
+  FieldLabel,
+  SettingsCard,
+} from "@/components/ui/settings-primitives";
+import { cn } from "@/lib/utils";
 import {
   addPersonalReminder,
   listPersonalReminders,
@@ -11,9 +25,6 @@ import {
 } from "./ipc";
 import { messageOf } from "./errors";
 
-const fieldClass =
-  "h-9 w-full rounded-xl border border-input bg-input/30 px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
-
 const DAYS = [
   ["mon", "Mon"],
   ["tue", "Tue"],
@@ -22,6 +33,13 @@ const DAYS = [
   ["fri", "Fri"],
   ["sat", "Sat"],
   ["sun", "Sun"],
+] as const;
+
+const REPEAT_OPTIONS = [
+  { value: "once", label: "Once" },
+  { value: "daily", label: "Daily" },
+  { value: "weekdays", label: "Weekdays" },
+  { value: "weekly", label: "Weekly" },
 ] as const;
 
 type FormState = {
@@ -96,6 +114,7 @@ export function PersonalRemindersSection({
   const [reminders, setReminders] = useState<PersonalReminder[]>([]);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [removingReminder, setRemovingReminder] = useState<PersonalReminder | null>(null);
   const [open, setOpen] = useState(false);
   const [field, setField] = useState<string | null>(null);
   const [fieldMessage, setFieldMessage] = useState<string | null>(null);
@@ -112,6 +131,14 @@ export function PersonalRemindersSection({
     setFieldMessage(next.message);
   }
 
+  function resetForm() {
+    setOpen(false);
+    setEditingId(null);
+    setForm(emptyForm);
+    setField(null);
+    setFieldMessage(null);
+  }
+
   async function onSave() {
     setField(null);
     setFieldMessage(null);
@@ -126,56 +153,219 @@ export function PersonalRemindersSection({
           ? current.map((reminder) => (reminder.id === saved.id ? saved : reminder))
           : [...current, saved],
       );
-      setForm(emptyForm);
-      setEditingId(null);
-      setOpen(false);
+      resetForm();
     } catch (error) {
       showFieldError(error);
     }
   }
 
   return (
-    <section className="space-y-3">
-      <div className="space-y-1">
-        <h2 className="text-sm font-medium">Personal reminders</h2>
-        <p className="text-sm text-muted-foreground">
-          Your own text at a local time. The Character speaks a framing line and shows the text exactly.
-        </p>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <h2 className="text-[0.8125rem] font-semibold text-foreground">
+            Personal reminders
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Your own text at a local time. The Character speaks a short opener and shows your note verbatim.
+          </p>
+        </div>
+        {!open ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setOpen(true);
+              setEditingId(null);
+              setForm(emptyForm);
+              setField(null);
+              setFieldMessage(null);
+            }}
+          >
+            <HugeiconsIcon icon={PlusSignIcon} className="size-3.5" strokeWidth={2} />
+            Add reminder
+          </Button>
+        ) : null}
       </div>
-      {reminders.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No Personal reminders yet.</p>
-      ) : (
-        <ul className="space-y-2">
-          {reminders.map((reminder) => (
-            <li
-              key={reminder.id}
-              className="rounded-2xl border border-border bg-card px-4 py-3 text-sm"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p>{reminder.text}</p>
-                  <p className="mt-1 text-muted-foreground">{reminder.summary}</p>
-                </div>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={reminder.enabled}
-                    onChange={(event) => {
-                      void setPersonalReminderEnabled(reminder.id, event.target.checked)
-                        .then((saved) =>
-                          setReminders((current) =>
-                            current.map((item) => (item.id === saved.id ? saved : item)),
-                          ),
-                        )
-                        .catch((error) => onError(messageOf(error)));
-                    }}
-                  />
-                  On
-                </label>
+
+      {open ? (
+        <SettingsCard
+          title={editingId ? "Edit reminder" : "New reminder"}
+          description="Up to 80 characters. Times use your computer's local clock."
+        >
+          <div className="space-y-3.5 px-4 py-3.5">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <FieldLabel htmlFor="reminder-text">Text</FieldLabel>
+                <span className="text-[0.6875rem] text-muted-foreground tabular-nums">
+                  {form.text.trim().length}/80
+                </span>
               </div>
-              <div className="mt-3 flex gap-2">
+              <Input
+                id="reminder-text"
+                maxLength={80}
+                value={form.text}
+                placeholder="Send weekly update"
+                aria-invalid={field === "text" && fieldMessage ? true : undefined}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, text: event.target.value }))
+                }
+              />
+              {field === "text" && fieldMessage ? (
+                <p className="text-xs font-medium text-destructive">{fieldMessage}</p>
+              ) : null}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor="reminder-repeat">Repeat</FieldLabel>
+                <Select
+                  id="reminder-repeat"
+                  value={form.repeat}
+                  options={REPEAT_OPTIONS}
+                  onValueChange={(repeat) =>
+                    setForm((current) => ({ ...current, repeat }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor="reminder-time">Time</FieldLabel>
+                <Input
+                  id="reminder-time"
+                  type="time"
+                  className="tabular-nums"
+                  value={form.time}
+                  aria-invalid={field === "time" && fieldMessage ? true : undefined}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, time: event.target.value }))
+                  }
+                />
+                {field === "time" && fieldMessage ? (
+                  <p className="text-xs font-medium text-destructive">{fieldMessage}</p>
+                ) : null}
+              </div>
+            </div>
+
+            {form.repeat === "once" ? (
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor="reminder-date">Date</FieldLabel>
+                <Input
+                  id="reminder-date"
+                  type="date"
+                  className="tabular-nums"
+                  value={form.date}
+                  aria-invalid={field === "date" && fieldMessage ? true : undefined}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, date: event.target.value }))
+                  }
+                />
+                {field === "date" && fieldMessage ? (
+                  <p className="text-xs font-medium text-destructive">{fieldMessage}</p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {form.repeat === "weekly" ? (
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-medium text-foreground">Days</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {DAYS.map(([id, label]) => {
+                    const active = form.days.includes(id);
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setForm((current) => ({
+                            ...current,
+                            days: active
+                              ? current.days.filter((day) => day !== id)
+                              : [...current.days, id],
+                          }))
+                        }
+                        className={cn(
+                          "h-7 cursor-pointer rounded-[calc(var(--control-radius)-0.125rem)] border px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active
+                            ? "border-brand/40 bg-brand-soft text-brand"
+                            : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {field === "days" && fieldMessage ? (
+                  <p className="text-xs font-medium text-destructive">{fieldMessage}</p>
+                ) : null}
+              </fieldset>
+            ) : null}
+
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground select-none">
+              <Checkbox
+                checked={form.showDuringWork}
+                onCheckedChange={(checked) =>
+                  setForm((current) => ({ ...current, showDuringWork: checked === true }))
+                }
+              />
+              Show during Work intervals
+            </label>
+
+            <div className="flex items-center gap-2 pt-0.5">
+              <Button size="sm" onClick={() => void onSave()}>
+                {editingId ? "Save reminder" : "Add reminder"}
+              </Button>
+              <Button size="sm" variant="outline" onClick={resetForm}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </SettingsCard>
+      ) : null}
+
+      {reminders.length === 0 ? (
+        <EmptyState
+          icon={BellIcon}
+          title="No Personal reminders yet"
+          description="Add a short note and local time so your Character can bring it up."
+        />
+      ) : (
+        <SettingsCard className="[contain:layout_style]">
+          {reminders.map((reminder) => (
+            <div key={reminder.id} className="space-y-2.5 px-4 py-3 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <p className="text-[0.8125rem] leading-5 font-medium break-words text-foreground">
+                    {reminder.text}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {reminder.summary}
+                    </span>
+                    {!reminder.showDuringWork ? (
+                      <Badge variant="neutral">Skips Work</Badge>
+                    ) : null}
+                  </div>
+                </div>
+                <Switch
+                  aria-label={`Enable reminder ${reminder.text}`}
+                  checked={reminder.enabled}
+                  onCheckedChange={(checked) => {
+                    void setPersonalReminderEnabled(reminder.id, checked)
+                      .then((saved) =>
+                        setReminders((current) =>
+                          current.map((item) => (item.id === saved.id ? saved : item)),
+                        ),
+                      )
+                      .catch((error) => onError(messageOf(error)));
+                  }}
+                />
+              </div>
+              <div className="flex gap-1.5">
                 <Button
-                  size="sm"
+                  size="xs"
                   variant="outline"
                   onClick={() => {
                     setEditingId(reminder.id);
@@ -188,151 +378,46 @@ export function PersonalRemindersSection({
                   Edit
                 </Button>
                 <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void removePersonalReminder(reminder.id)
-                      .then(() =>
-                        setReminders((current) =>
-                          current.filter((item) => item.id !== reminder.id),
-                        ),
-                      )
-                      .catch((error) => onError(messageOf(error)));
-                  }}
+                  size="xs"
+                  variant="ghost"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => setRemovingReminder(reminder)}
                 >
                   Remove
                 </Button>
               </div>
-            </li>
+            </div>
           ))}
-        </ul>
+        </SettingsCard>
       )}
-      {open ? (
-        <div className="space-y-3 rounded-2xl border border-border px-4 py-3">
-          <label className="block space-y-1 text-sm">
-            Text
-            <input
-              className={fieldClass}
-              maxLength={80}
-              value={form.text}
-              onChange={(event) => setForm((current) => ({ ...current, text: event.target.value }))}
-            />
-            <span className="text-xs text-muted-foreground">{form.text.trim().length}/80</span>
-            {field === "text" && fieldMessage ? (
-              <span className="block text-xs text-destructive">{fieldMessage}</span>
-            ) : null}
-          </label>
-          <label className="block space-y-1 text-sm">
-            Repeat
-            <select
-              className={fieldClass}
-              value={form.repeat}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  repeat: event.target.value as FormState["repeat"],
-                }))
-              }
-            >
-              <option value="once">Once</option>
-              <option value="daily">Daily</option>
-              <option value="weekdays">Weekdays</option>
-              <option value="weekly">Weekly</option>
-            </select>
-          </label>
-          {form.repeat === "once" ? (
-            <label className="block space-y-1 text-sm">
-              Date
-              <input
-                className={fieldClass}
-                type="date"
-                value={form.date}
-                onChange={(event) => setForm((current) => ({ ...current, date: event.target.value }))}
-              />
-              {field === "date" && fieldMessage ? (
-                <span className="block text-xs text-destructive">{fieldMessage}</span>
-              ) : null}
-            </label>
-          ) : null}
-          {form.repeat === "weekly" ? (
-            <fieldset className="space-y-2">
-              <legend className="text-sm">Days</legend>
-              <div className="flex flex-wrap gap-3">
-                {DAYS.map(([id, label]) => (
-                  <label key={id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={form.days.includes(id)}
-                      onChange={(event) =>
-                        setForm((current) => ({
-                          ...current,
-                          days: event.target.checked
-                            ? [...current.days, id]
-                            : current.days.filter((day) => day !== id),
-                        }))
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-              {field === "days" && fieldMessage ? (
-                <span className="block text-xs text-destructive">{fieldMessage}</span>
-              ) : null}
-            </fieldset>
-          ) : null}
-          <label className="block space-y-1 text-sm">
-            Time
-            <input
-              className={fieldClass}
-              type="time"
-              value={form.time}
-              onChange={(event) => setForm((current) => ({ ...current, time: event.target.value }))}
-            />
-            {field === "time" && fieldMessage ? (
-              <span className="block text-xs text-destructive">{fieldMessage}</span>
-            ) : null}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={form.showDuringWork}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, showDuringWork: event.target.checked }))
-              }
-            />
-            Show during Work
-          </label>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => void onSave()}>
-              {editingId ? "Save reminder" : "Add reminder"}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setOpen(false);
-                setEditingId(null);
-                setForm(emptyForm);
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            setOpen(true);
-            setEditingId(null);
-            setForm(emptyForm);
-          }}
-        >
-          Add reminder
-        </Button>
-      )}
-    </section>
+
+      <ConfirmDialog
+        open={removingReminder !== null}
+        title="Remove reminder?"
+        description={
+          removingReminder
+            ? `“${removingReminder.text}” will no longer appear.`
+            : ""
+        }
+        confirmLabel="Remove"
+        destructive
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            setRemovingReminder(null);
+          }
+        }}
+        onConfirm={() => {
+          if (!removingReminder) {
+            return;
+          }
+          const targetId = removingReminder.id;
+          void removePersonalReminder(targetId)
+            .then(() =>
+              setReminders((current) => current.filter((item) => item.id !== targetId)),
+            )
+            .catch((error) => onError(messageOf(error)));
+        }}
+      />
+    </div>
   );
 }

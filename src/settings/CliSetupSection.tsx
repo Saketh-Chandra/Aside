@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { CommandLineIcon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { SettingsCard, SettingsRow } from "@/components/ui/settings-primitives";
 import { installAsideCli, loadCliStatus, type CliStatus } from "./ipc";
 import { messageOf } from "./errors";
 
@@ -39,39 +43,49 @@ export function CliSetupSection({
   }
 
   return (
-    <section className="space-y-3">
-      <div className="space-y-1">
-        <h2 className="text-sm font-medium">Aside command</h2>
-        <p className="text-sm text-muted-foreground">
-          Put the aside command on your PATH so terminals and AI agents can control Aside without clicking through Settings.
-        </p>
-      </div>
+    <SettingsCard
+      title="Aside command"
+      description="Link the aside command onto your PATH so scripts and agents can reach Aside."
+    >
       {status ? (
-        <div className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm">
-          <div className="min-w-0">
-            <p>
-              aside{" "}
-              <span className="text-xs text-muted-foreground">
-                · {status.installed ? "Installed" : "Not installed"}
-              </span>
-            </p>
-            {status.targetPath ? (
-              <p className="mt-1 truncate text-xs text-muted-foreground">{status.targetPath}</p>
-            ) : null}
-            <p className="mt-1 text-xs text-muted-foreground">{status.detail}</p>
-          </div>
-          {status.platform !== "other" ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void onSetup()}
-            >
-              {busy ? "Setting up" : status.installed ? "Update" : "Set up"}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
+        <SettingsRow
+          title="aside CLI"
+          description={status.detail}
+          control={
+            <>
+              <Badge variant={status.installed ? "success" : "neutral"} dot>
+                {status.installed ? "Installed" : "Not installed"}
+              </Badge>
+              {status.platform !== "other" ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void onSetup()}
+                >
+                  {busy ? "Setting up" : status.installed ? "Update" : "Set up"}
+                </Button>
+              ) : null}
+            </>
+          }
+          extra={
+            status.targetPath ? (
+              <div className="flex items-center gap-2 rounded-[var(--control-radius)] border border-border bg-muted/40 px-2.5 py-1.5">
+                <HugeiconsIcon
+                  icon={CommandLineIcon}
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  strokeWidth={1.8}
+                />
+                <code className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+                  {status.targetPath}
+                </code>
+              </div>
+            ) : null
+          }
+        />
+      ) : (
+        <div className="px-4 py-3 text-xs text-muted-foreground">Checking status…</div>
+      )}
+    </SettingsCard>
   );
 }
