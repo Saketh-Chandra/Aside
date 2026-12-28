@@ -564,12 +564,18 @@ fn console_color(_stream: Stream) -> bool {
     false
 }
 
+pub(crate) fn launch_suppresses_onboarding() -> bool {
+    let args: Vec<String> = env::args().skip(1).collect();
+    cli::parse_invocation(&args).no_onboarding
+}
+
 fn spawn_app() -> bool {
     let Ok(exe) = env::current_exe() else {
         return false;
     };
     let mut command = process::Command::new(exe);
     command
+        .arg("--no-onboarding")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

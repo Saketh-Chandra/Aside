@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { BellIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import {
+  BellIcon,
+  Delete02Icon,
+  Edit02Icon,
+  PlusSignIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -106,6 +111,65 @@ function fieldError(error: unknown): { field: string; message: string } {
   return { field: "text", message: messageOf(error) };
 }
 
+function parseLocalDate(dateText: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateText);
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+function isPastOneTime(reminder: PersonalReminder): boolean {
+  if (reminder.repeat.kind !== "once" || !reminder.repeat.date) {
+    return false;
+  }
+  const parsed = parseLocalDate(reminder.repeat.date);
+  if (!parsed) {
+    return false;
+  }
+  const scheduled = new Date(
+    parsed.year,
+    parsed.month - 1,
+    parsed.day,
+    reminder.hour,
+    reminder.minute,
+  );
+  return scheduled.getTime() < Date.now();
+}
+
+function formatScheduleSummary(reminder: PersonalReminder): string {
+  if (reminder.repeat.kind !== "once" || !reminder.repeat.date) {
+    return reminder.summary;
+  }
+  const parsed = parseLocalDate(reminder.repeat.date);
+  if (!parsed) {
+    return reminder.summary;
+  }
+  const local = new Date(
+    parsed.year,
+    parsed.month - 1,
+    parsed.day,
+    reminder.hour,
+    reminder.minute,
+  );
+  const dateLabel = new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(local);
+  const timeLabel = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(local);
+  return `Once on ${dateLabel} at ${timeLabel}`;
+}
+
 export function PersonalRemindersSection({
   onError,
 }: {
@@ -162,14 +226,9 @@ export function PersonalRemindersSection({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <h2 className="text-[0.8125rem] font-semibold text-foreground">
-            Personal reminders
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Your own text at a local time. The Character speaks a short opener and shows your note verbatim.
-          </p>
-        </div>
+        <h2 className="text-[0.875rem] leading-5 font-semibold tracking-[-0.005em] text-foreground">
+          Personal reminders
+        </h2>
         {!open ? (
           <Button
             size="sm"
@@ -333,61 +392,102 @@ export function PersonalRemindersSection({
         />
       ) : (
         <SettingsCard className="[contain:layout_style]">
-          {reminders.map((reminder) => (
-            <div key={reminder.id} className="space-y-2.5 px-4 py-3 text-sm">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <p className="text-[0.8125rem] leading-5 font-medium break-words text-foreground">
-                    {reminder.text}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {reminder.summary}
-                    </span>
-                    {!reminder.showDuringWork ? (
-                      <Badge variant="neutral">Skips Work</Badge>
+          {reminders.map((reminder) => {
+            const past = isPastOneTime(reminder);
+            const inactive = !reminder.enabled;
+            return (
+              <div
+                key={reminder.id}
+                className="flex items-center justify-between gap-4 px-4 py-3 text-sm"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p
+                      className={cn(
+                        "truncate text-[0.8125rem] leading-5 font-medium",
+                        inactive ? "text-muted-foreground" : "text-foreground",
+                      )}
+                    >
+                      {reminder.text}
+                    </p>
+                    {past ? (
+                      <Badge variant="neutral">Past</Badge>
+                    ) : inactive ? (
+                      <Badge variant="neutral">Off</Badge>
                     ) : null}
                   </div>
+                  <p
+                    className={cn(
+                      "flex flex-wrap items-center gap-x-1.5 text-xs tabular-nums",
+                      inactive ? "text-muted-foreground/75" : "text-muted-foreground",
+                    )}
+                  >
+                    <span>{formatScheduleSummary(reminder)}</span>
+                    <span aria-hidden="true" className="text-muted-foreground/45">
+                      ·
+                    </span>
+                    <span>
+                      {reminder.showDuringWork ? "During work" : "Skips Work"}
+                    </span>
+                  </p>
                 </div>
-                <Switch
-                  aria-label={`Enable reminder ${reminder.text}`}
-                  checked={reminder.enabled}
-                  onCheckedChange={(checked) => {
-                    void setPersonalReminderEnabled(reminder.id, checked)
-                      .then((saved) =>
-                        setReminders((current) =>
-                          current.map((item) => (item.id === saved.id ? saved : item)),
-                        ),
-                      )
-                      .catch((error) => onError(messageOf(error)));
-                  }}
-                />
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    aria-label={`Edit reminder ${reminder.text}`}
+                    title="Edit"
+                    className="size-7 px-0 text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      setEditingId(reminder.id);
+                      setForm(formFromReminder(reminder));
+                      setOpen(true);
+                      setField(null);
+                      setFieldMessage(null);
+                    }}
+                  >
+                    <HugeiconsIcon
+                      icon={Edit02Icon}
+                      className="size-3.5"
+                      strokeWidth={1.8}
+                    />
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    aria-label={`Remove reminder ${reminder.text}`}
+                    title="Remove"
+                    className="size-7 px-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => setRemovingReminder(reminder)}
+                  >
+                    <HugeiconsIcon
+                      icon={Delete02Icon}
+                      className="size-3.5"
+                      strokeWidth={1.8}
+                    />
+                  </Button>
+                  <div className="pl-2">
+                    <Switch
+                      aria-label={`Enable reminder ${reminder.text}`}
+                      checked={reminder.enabled}
+                      onCheckedChange={(checked) => {
+                        void setPersonalReminderEnabled(reminder.id, checked)
+                          .then((saved) =>
+                            setReminders((current) =>
+                              current.map((item) =>
+                                item.id === saved.id ? saved : item,
+                              ),
+                            ),
+                          )
+                          .catch((error) => onError(messageOf(error)));
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="flex gap-1.5">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    setEditingId(reminder.id);
-                    setForm(formFromReminder(reminder));
-                    setOpen(true);
-                    setField(null);
-                    setFieldMessage(null);
-                  }}
-                >
-                  Edit
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => setRemovingReminder(reminder)}
-                >
-                  Remove
-                </Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </SettingsCard>
       )}
 

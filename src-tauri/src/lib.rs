@@ -78,6 +78,8 @@ pub(crate) struct Runtime {
     tray: Mutex<Option<TrayHandles>>,
     settings_ready: Mutex<bool>,
     settings_open_requested: Mutex<bool>,
+    onboarding_ready: Mutex<bool>,
+    onboarding_open_requested: Mutex<bool>,
     character_id: Mutex<String>,
     character_state: Mutex<character::CharacterState>,
     pending_package_op: Mutex<Option<character::PendingPackageOp>>,
@@ -189,6 +191,14 @@ fn record_visit(app: &AppHandle, trigger: &str, outcome: VisitOutcome, reason: &
     let Some(runtime) = app.try_state::<Runtime>() else {
         return;
     };
+    if !lock(&runtime.settings).is_onboarding_complete() {
+        let action = lock(&runtime.appearance).consider_lead(false, true, None, false);
+        drop(runtime);
+        if matches!(action, LeadAction::Release) {
+            release_overlay(app);
+        }
+        return;
+    }
     let label = if trigger == personal::TRIGGER_PERSONAL {
         lock(&runtime.personal_visit_label).clone()
     } else {
@@ -220,6 +230,14 @@ pub(crate) fn report_visit(app: &AppHandle, report: VisitReport) {
     let Some(runtime) = app.try_state::<Runtime>() else {
         return;
     };
+    if !lock(&runtime.settings).is_onboarding_complete() {
+        let action = lock(&runtime.appearance).consider_lead(false, true, None, false);
+        drop(runtime);
+        if matches!(action, LeadAction::Release) {
+            release_overlay(app);
+        }
+        return;
+    }
     let tx = lock(&runtime.visit_report).take();
     drop(runtime);
     if let Some(tx) = tx {
@@ -686,7 +704,15 @@ pub(crate) fn resume_appearances(app: &AppHandle) {
     reconcile_lead(app);
 }
 
+fn is_onboarding_complete(app: &AppHandle) -> bool {
+    app.try_state::<Runtime>()
+        .is_some_and(|runtime| lock(&runtime.settings).is_onboarding_complete())
+}
+
 fn try_dispatch(app: &AppHandle) {
+    if !is_onboarding_complete(app) {
+        return;
+    }
     let runtime = app.state::<Runtime>();
     let idle = lock(&runtime.appearance).is_idle();
     let due_ms = lock(&runtime.pomodoro)
@@ -728,6 +754,9 @@ fn due_if_frame_budget_remains(
 }
 
 fn tick_random(app: &AppHandle) {
+    if !is_onboarding_complete(app) {
+        return;
+    }
     let runtime = app.state::<Runtime>();
     let settings = lock(&runtime.settings).clone();
     let reminder_preparing = lock(&runtime.reminder).state().held_awaiting_surface;
@@ -820,6 +849,9 @@ fn tick(app: &AppHandle) {
 }
 
 fn tick_reminders(app: &AppHandle, pomodoro_outcome: TickOutcome) {
+    if !is_onboarding_complete(app) {
+        return;
+    }
     let runtime = app.state::<Runtime>();
     let settings = reminder_settings(&lock(&runtime.settings));
     let (visit_on_stage, work_running, snoozed, pomodoro_waiting) = {
@@ -903,6 +935,14 @@ fn reconcile_lead(app: &AppHandle) {
     let Some(runtime) = app.try_state::<Runtime>() else {
         return;
     };
+    if !lock(&runtime.settings).is_onboarding_complete() {
+        let action = lock(&runtime.appearance).consider_lead(false, true, None, false);
+        drop(runtime);
+        if matches!(action, LeadAction::Release) {
+            release_overlay(app);
+        }
+        return;
+    }
     let (running, work_running, snoozed, remaining) = {
         let pomodoro = lock(&runtime.pomodoro);
         let now = Instant::now();
@@ -1046,6 +1086,80 @@ pub(crate) fn open_settings(app: &AppHandle) {
     }
 }
 
+fn create_onboarding_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let builder = WebviewWindowBuilder::new(
+        app,
+        "onboarding",
+        WebviewUrl::App("onboarding.html".into()),
+    )
+    .title("Welcome to Aside")
+    .inner_size(720.0, 620.0)
+    .min_inner_size(640.0, 540.0)
+    .center()
+    .resizable(true)
+    .maximizable(false)
+    .visible(false)
+    .focused(false)
+    .skip_taskbar(true);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+
+    builder.build()
+}
+
+fn reveal_onboarding(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("onboarding") else {
+        return;
+    };
+    let _ = window.set_skip_taskbar(false);
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn reset_onboarding_window_state(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    *lock(&runtime.onboarding_ready) = false;
+    *lock(&runtime.onboarding_open_requested) = false;
+}
+
+pub(crate) fn open_onboarding_window(app: &AppHandle) {
+    if app.get_webview_window("onboarding").is_none() {
+        let runtime = app.state::<Runtime>();
+        *lock(&runtime.onboarding_ready) = false;
+        if let Err(error) = create_onboarding_window(app) {
+            eprintln!("failed to open onboarding: {error}");
+            return;
+        }
+    }
+
+    let runtime = app.state::<Runtime>();
+    if *lock(&runtime.onboarding_ready) {
+        reveal_onboarding(app);
+    } else {
+        *lock(&runtime.onboarding_open_requested) = true;
+    }
+}
+
+fn mark_onboarding_complete(app: &AppHandle) -> Settings {
+    let next = {
+        let runtime = app.state::<Runtime>();
+        let mut settings = lock(&runtime.settings).clone();
+        settings.mark_onboarding_complete(Utc::now().to_rfc3339());
+        settings
+    };
+    apply_settings(app, next.clone());
+    try_dispatch(app);
+    reconcile_lead(app);
+    next
+}
+
 fn load_settings(data_dir: &std::path::Path) -> Settings {
     Settings::parse_or_default(persist::read_json(&settings_path(data_dir)))
 }
@@ -1121,7 +1235,11 @@ fn get_settings(runtime: State<Runtime>) -> Settings {
 
 #[tauri::command]
 fn save_settings(input: SettingsInput, app: AppHandle) -> Result<Settings, String> {
-    let settings = Settings::from_input(input)?;
+    let settings = {
+        let runtime = app.state::<Runtime>();
+        let next = lock(&runtime.settings).apply_input(input)?;
+        next
+    };
     apply_settings(&app, settings.clone());
     Ok(settings)
 }
@@ -1133,8 +1251,43 @@ pub(crate) fn apply_settings(app: &AppHandle, settings: Settings) {
     let now = Utc::now();
     lock(&runtime.random).ensure_scheduled(&settings, now, local_offset());
     persist_random(&runtime, lock(&runtime.random).state());
+    drop(runtime);
+    let _ = app.emit("settings://changed", &settings);
     refresh_tray(app);
     emit_status(app);
+}
+
+#[tauri::command]
+async fn open_onboarding(app: AppHandle) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        open_onboarding_window(&app);
+    })
+    .await;
+}
+
+#[tauri::command]
+async fn open_settings_window(app: AppHandle) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        open_settings(&app);
+    })
+    .await;
+}
+
+#[tauri::command]
+fn complete_onboarding(app: AppHandle) -> Settings {
+    mark_onboarding_complete(&app)
+}
+
+#[tauri::command]
+fn onboarding_ready(app: AppHandle) {
+    let runtime = app.state::<Runtime>();
+    *lock(&runtime.onboarding_ready) = true;
+    let should_show = *lock(&runtime.onboarding_open_requested);
+    if should_show {
+        *lock(&runtime.onboarding_open_requested) = false;
+        drop(runtime);
+        reveal_onboarding(&app);
+    }
 }
 
 #[tauri::command]
@@ -1171,6 +1324,8 @@ pub fn run() {
 
             let settings = load_settings(&data_dir);
             let start_hidden = settings.start_hidden;
+            let needs_onboarding = !settings.is_onboarding_complete();
+            let suppress_onboarding = control::launch_suppresses_onboarding();
             let pomodoro = load_pomodoro(&data_dir);
             let random = load_random(&data_dir, &settings);
             let reminder = load_reminder(&data_dir);
@@ -1189,6 +1344,8 @@ pub fn run() {
                 tray: Mutex::new(None),
                 settings_ready: Mutex::new(false),
                 settings_open_requested: Mutex::new(false),
+                onboarding_ready: Mutex::new(false),
+                onboarding_open_requested: Mutex::new(false),
                 character_id: Mutex::new(character_state.selected_id.clone()),
                 character_state: Mutex::new(character_state),
                 pending_package_op: Mutex::new(None),
@@ -1226,7 +1383,9 @@ pub fn run() {
             }
             try_dispatch(app.handle());
             reconcile_lead(app.handle());
-            if !start_hidden {
+            if needs_onboarding && !suppress_onboarding {
+                open_onboarding_window(app.handle());
+            } else if !start_hidden {
                 open_settings(app.handle());
             }
             Ok(())
@@ -1241,6 +1400,10 @@ pub fn run() {
             save_settings,
             get_timer_snapshot,
             settings_ready,
+            onboarding_ready,
+            open_onboarding,
+            open_settings_window,
+            complete_onboarding,
             trigger_test_appearance,
             character::get_character_inventory,
             character::import_character,
@@ -1299,6 +1462,14 @@ pub fn run() {
             }
             ("settings", WindowEvent::Destroyed) => {
                 reset_settings_window_state(app_handle);
+            }
+            ("onboarding", WindowEvent::CloseRequested { .. }) => {
+                if !is_onboarding_complete(app_handle) {
+                    let _ = mark_onboarding_complete(app_handle);
+                }
+            }
+            ("onboarding", WindowEvent::Destroyed) => {
+                reset_onboarding_window_state(app_handle);
             }
             _ => {}
         },

@@ -20,7 +20,15 @@ export const settingsInputSchema = z.object({
 });
 
 export const settingsSchema = settingsInputSchema.extend({
-  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  schemaVersion: z.union([
+    z.literal(1),
+    z.literal(2),
+    z.literal(3),
+    z.literal(4),
+    z.literal(5),
+  ]),
+  onboardingCompletedAt: z.string().nullable().optional().default(null),
+  onboardingVersion: z.number().int().min(0).optional().default(0),
 });
 
 export const timerSnapshotSchema = z.object({

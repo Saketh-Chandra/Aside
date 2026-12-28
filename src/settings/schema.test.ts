@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { characterInventorySchema } from "./characters";
-import { settingsInputSchema, timerSnapshotSchema } from "./schema";
+import { settingsInputSchema, settingsSchema, timerSnapshotSchema } from "./schema";
 
 describe("settings schema", () => {
   test("accepts the canonical defaults", () => {
@@ -91,5 +91,48 @@ describe("settings schema", () => {
     expect(inventory.selectedId).toBe("scout");
     expect(inventory.characters[0]?.visit).toEqual(["walk-on"]);
     expect(inventory.characters[0]?.animations?.walk).toBe("walk");
+  });
+
+  test("accepts schema v5 onboarding fields and defaults missing fields on v4", () => {
+    const base = {
+      workMinutes: 25,
+      breakMinutes: 5,
+      snoozeMinutes: 60,
+      randomEnabled: true,
+      randomActiveStartMinutes: 540,
+      randomActiveEndMinutes: 1080,
+      randomIntervalMinMinutes: 25,
+      randomIntervalMaxMinutes: 55,
+      randomDailyCap: 6,
+      randomCooldownMinutes: 20,
+      waterEnabled: true,
+      waterMinutes: 60,
+      breakEnabled: true,
+      breakActiveMinutes: 50,
+      awayMinutes: 5,
+      startHidden: true,
+    };
+
+    const v5Incomplete = settingsSchema.parse({
+      ...base,
+      schemaVersion: 5,
+      onboardingCompletedAt: null,
+      onboardingVersion: 0,
+    });
+    expect(v5Incomplete.onboardingCompletedAt).toBeNull();
+    expect(v5Incomplete.onboardingVersion).toBe(0);
+
+    const v5Complete = settingsSchema.parse({
+      ...base,
+      schemaVersion: 5,
+      onboardingCompletedAt: "2026-12-28T10:00:00Z",
+      onboardingVersion: 1,
+    });
+    expect(v5Complete.onboardingCompletedAt).toBe("2026-12-28T10:00:00Z");
+    expect(v5Complete.onboardingVersion).toBe(1);
+
+    const v4 = settingsSchema.parse({ ...base, schemaVersion: 4 });
+    expect(v4.onboardingCompletedAt).toBeNull();
+    expect(v4.onboardingVersion).toBe(0);
   });
 });

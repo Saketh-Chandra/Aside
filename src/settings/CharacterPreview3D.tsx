@@ -68,11 +68,14 @@ export function CharacterPreview3D({
         camera.position.set(0, 1.12, 4.35);
         camera.lookAt(0, 1.0, 0);
 
-        scene.add(new THREE.HemisphereLight(0xf6f8ff, 0x3b404d, 1.45));
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+        scene.add(new THREE.HemisphereLight(0xf6f8ff, 0x5c6478, 1.9));
+        const keyLight = new THREE.DirectionalLight(0xffffff, 2.35);
         keyLight.position.set(2.5, 4.5, 3.8);
         scene.add(keyLight);
-        const rimLight = new THREE.DirectionalLight(0x9cb4ff, 0.85);
+        const fillLight = new THREE.DirectionalLight(0xdce6ff, 0.9);
+        fillLight.position.set(-2.5, 1.8, 3.2);
+        scene.add(fillLight);
+        const rimLight = new THREE.DirectionalLight(0x9cb4ff, 1.35);
         rimLight.position.set(-2.5, 2.2, -3);
         scene.add(rimLight);
 
@@ -238,7 +241,7 @@ export function CharacterPreview3D({
       }}
       title={status === "ready" ? "Drag to rotate" : undefined}
       className={cn(
-        "aside-dither-glow relative flex h-36 w-32 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius)] border border-border bg-muted/40 select-none dark:bg-black/45",
+        "aside-dither-glow group relative flex h-36 w-32 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius)] border border-border/70 bg-muted/40 select-none dark:bg-white/[0.045]",
         status === "ready" ? "cursor-grab active:cursor-grabbing" : "",
         className,
       )}
@@ -251,6 +254,14 @@ export function CharacterPreview3D({
         )}
         aria-label={`Live 3D preview of ${displayName}`}
       />
+      {status === "ready" ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute right-2 bottom-1.5 z-20 rounded-full bg-background/55 px-1.5 py-0.5 text-[0.625rem] leading-none font-medium text-muted-foreground/85 opacity-70 transition-opacity group-hover:opacity-0"
+        >
+          Drag to turn
+        </span>
+      ) : null}
       {status !== "ready" ? (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
           <DitherAvatar id={characterId} name={displayName} size="lg" />

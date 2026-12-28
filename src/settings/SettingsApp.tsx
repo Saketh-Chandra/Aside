@@ -39,6 +39,7 @@ import {
   loadSettings,
   loadTimerSnapshot,
   openAlphaNotes,
+  openOnboarding,
   reportSettingsReady,
   saveSettings,
   setAutostartEnabled,
@@ -53,7 +54,7 @@ import { CliSetupSection } from "./CliSetupSection";
 import { SkillSection } from "./SkillSection";
 import { isMacPlatform, WindowTitlebar } from "./WindowTitlebar";
 import { StagePreview } from "./StagePreview";
-import { timerSnapshotSchema, type TimerSnapshot } from "./schema";
+import { settingsSchema, timerSnapshotSchema, type TimerSnapshot } from "./schema";
 import { characterInventorySchema, type CharacterInventory } from "./characters";
 import { messageOf } from "./errors";
 
@@ -276,10 +277,28 @@ export function SettingsApp() {
       unlistenCharacters = fn;
     });
 
+    let unlistenSettings: (() => void) | undefined;
+    void listen("settings://changed", (event) => {
+      const parsed = settingsSchema.safeParse(event.payload);
+      if (parsed.success) {
+        const nextForm = formFromSettings(parsed.data);
+        formRef.current = nextForm;
+        setForm(nextForm);
+        setSavedForm(nextForm);
+      }
+    }).then((fn) => {
+      if (cleaned) {
+        fn();
+        return;
+      }
+      unlistenSettings = fn;
+    });
+
     return () => {
       cleaned = true;
       unlisten?.();
       unlistenCharacters?.();
+      unlistenSettings?.();
       if (debounceRef.current !== null) {
         window.clearTimeout(debounceRef.current);
       }
@@ -543,8 +562,7 @@ export function SettingsApp() {
           ))}
         </div>
 
-        <div className="flex items-center justify-between px-4 py-3 text-[0.6875rem] text-muted-foreground/75">
-          <span>Aside</span>
+        <div className="flex items-center px-4 py-3 text-[0.6875rem] text-muted-foreground/75">
           <span className="tabular-nums">v0.1.0</span>
         </div>
       </nav>
@@ -553,22 +571,12 @@ export function SettingsApp() {
         <WindowTitlebar title={activeNavLabel} />
 
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-3xl space-y-6 px-8 pt-4 pb-12">
+          <div className="mx-auto w-full max-w-3xl space-y-5 px-8 pt-6 pb-12">
             {page === "general" ? (
               <>
                 <PageHeader
                   title="General"
-                  description="Choose how Aside looks, preview the Stage, and test a quick visit."
-                  actions={
-                    <Button
-                      size="sm"
-                      disabled={appearanceBusy}
-                      onClick={() => void onMakeAppearance()}
-                    >
-                      <HugeiconsIcon icon={PlayIcon} className="size-3.5" strokeWidth={2} />
-                      Make an appearance
-                    </Button>
-                  }
+                  description="Choose how Aside looks, preview the Stage, and manage startup."
                 />
 
                 <SettingsCard
@@ -592,6 +600,21 @@ export function SettingsApp() {
                         characterName={selectedCharacter?.displayName}
                         characterVersion={selectedCharacter?.version}
                         characterSource={selectedCharacter?.source}
+                        action={
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={appearanceBusy}
+                            onClick={() => void onMakeAppearance()}
+                          >
+                            <HugeiconsIcon
+                              icon={PlayIcon}
+                              className="size-3"
+                              strokeWidth={2}
+                            />
+                            Make an appearance
+                          </Button>
+                        }
                       />
                     }
                   />
@@ -665,6 +688,23 @@ export function SettingsApp() {
                             strokeWidth={1.8}
                           />
                           Open notes
+                        </Button>
+                      }
+                    />
+                    <SettingsRow
+                      title="First-run onboarding"
+                      description="Reopen the guided setup walkthrough anytime."
+                      control={
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => {
+                            void openOnboarding().catch((openError) =>
+                              setError(messageOf(openError)),
+                            );
+                          }}
+                        >
+                          Reopen onboarding
                         </Button>
                       }
                     />
@@ -932,7 +972,7 @@ export function SettingsApp() {
               <>
                 <PageHeader
                   title="Reminders"
-                  description="Schedule your own short notes at a local time."
+                  description="Your companion opens with a short line and shows your note verbatim."
                 />
                 <PersonalRemindersSection onError={setError} />
               </>
