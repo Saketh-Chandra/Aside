@@ -43,7 +43,7 @@ export function SettingsCard({
 }) {
   const hasHeading = Boolean(title || description || status);
   return (
-    <section className={cn("space-y-2.5", className)}>
+    <section className={cn("space-y-2", className)}>
       {hasHeading ? (
         <div className="flex items-baseline justify-between gap-3 px-0.5">
           <div className="min-w-0 space-y-0.5">
@@ -80,24 +80,35 @@ export function SettingsCard({
 export function SettingsRow({
   title,
   description,
+  descriptionClassName,
+  descriptionTitle,
   control,
   extra,
   error,
   htmlFor,
+  disabled = false,
   className,
 }: {
   title: string;
   description?: string;
+  descriptionClassName?: string;
+  descriptionTitle?: string;
   control?: React.ReactNode;
   extra?: React.ReactNode;
   error?: string | null;
   htmlFor?: string;
+  disabled?: boolean;
   className?: string;
 }) {
   return (
-    <div className={cn("px-4 py-3", className)}>
+    <div className={cn("px-4 py-2.5", className)}>
       <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0 space-y-0.5">
+        <div
+          className={cn(
+            "min-w-0 space-y-0.5 transition-opacity",
+            disabled && "opacity-50",
+          )}
+        >
           {htmlFor ? (
             <label
               htmlFor={htmlFor}
@@ -111,7 +122,13 @@ export function SettingsRow({
             </p>
           )}
           {description ? (
-            <p className="text-xs leading-[1.125rem] text-muted-foreground">
+            <p
+              title={descriptionTitle}
+              className={cn(
+                "text-xs leading-[1.125rem] text-muted-foreground",
+                descriptionClassName,
+              )}
+            >
               {description}
             </p>
           ) : null}
@@ -121,7 +138,9 @@ export function SettingsRow({
         ) : null}
       </div>
       {error ? (
-        <p className="mt-1.5 text-xs font-medium text-destructive">{error}</p>
+        <p role="alert" className="mt-1.5 text-xs font-medium text-destructive">
+          {error}
+        </p>
       ) : null}
       {extra ? <div className="mt-3">{extra}</div> : null}
     </div>
@@ -171,7 +190,9 @@ export function SegmentedControl<T extends string>({
               "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[calc(var(--control-radius)-0.125rem)] px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               checked
                 ? "bg-card text-foreground shadow-[0_1px_1px_rgba(0,0,0,0.08)] ring-1 ring-black/5 dark:bg-accent dark:text-foreground dark:shadow-none dark:ring-white/12"
-                : "text-foreground/65 hover:text-foreground",
+                : option.count === 0
+                  ? "text-foreground/45 hover:text-foreground/80"
+                  : "text-foreground/65 hover:text-foreground",
             )}
           >
             {option.icon ? (

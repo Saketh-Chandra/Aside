@@ -12,7 +12,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Badge } from "@/components/ui/badge";
 import {
   InlineAlert,
   SettingsCard,
@@ -58,6 +57,16 @@ function formatTime(totalMinutes: number): string {
   const hours = Math.floor(clamped / 60);
   const minutes = clamped % 60;
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function formatDisplayTime(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(24 * 60 - 1, totalMinutes));
+  const date = new Date();
+  date.setHours(Math.floor(clamped / 60), clamped % 60, 0, 0);
+  return date.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function parseTime(value: string, label: string): number {
@@ -117,6 +126,7 @@ export function OnboardingApp() {
   const [dailyCap, setDailyCap] = useState("6");
   const [startHidden, setStartHidden] = useState(true);
 
+  const mainRef = useRef<HTMLElement>(null);
   const settingsRef = useRef<Settings | null>(null);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -362,6 +372,7 @@ export function OnboardingApp() {
     setError(null);
     setNotice(null);
     setStepIndex(Math.max(0, Math.min(STEPS.length - 1, next)));
+    mainRef.current?.scrollTo({ top: 0 });
   }
 
   const currentStep = STEPS[stepIndex]!;
@@ -435,11 +446,11 @@ export function OnboardingApp() {
       </div>
 
       {/* Main step body */}
-      <main className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-        <div className="mx-auto flex w-full max-w-[38rem] flex-col gap-5">
+      <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+        <div className="mx-auto flex w-full max-w-[38rem] flex-col gap-3.5">
           {currentStep.id === "welcome" ? (
             <>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 <h1 className="text-[1.25rem] leading-7 font-semibold tracking-tight text-foreground">
                   Meet {companionName}
                 </h1>
@@ -449,21 +460,25 @@ export function OnboardingApp() {
                 </p>
               </div>
 
-              <div className="aside-dither-glow relative flex min-h-[16.5rem] flex-col items-center justify-between gap-4 rounded-[var(--radius)] border border-border bg-card p-5">
+              <div className="aside-dither-glow relative flex min-h-[14.75rem] flex-col items-center justify-between gap-3 rounded-[var(--radius)] border border-border bg-card p-4">
                 <div className="relative z-10 flex w-full items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-muted-foreground">
                     <span aria-hidden="true" className="size-1.5 rounded-full bg-brand" />
                     Live preview
                   </span>
+                  <span className="text-[0.6875rem] text-muted-foreground/65">
+                    Drag to turn
+                  </span>
                 </div>
 
-                <div className="relative z-10 flex w-full flex-col items-center gap-3 sm:flex-row sm:justify-center sm:gap-6">
+                <div className="relative z-10 flex w-full flex-col items-center gap-3 sm:flex-row sm:justify-center sm:gap-5">
                   <CharacterPreview3D
                     characterId={selectedCharacter?.id ?? "scout"}
                     displayName={companionName}
-                    className="h-[11rem] w-[11rem] shrink-0"
+                    frameless
+                    className="h-[10.5rem] w-[10.5rem] shrink-0"
                   />
-                  <div className="aside-glass max-w-xs rounded-2xl border px-4 py-3 text-[0.8125rem] leading-5 font-medium text-foreground shadow-lg">
+                  <div className="aside-glass max-w-[17rem] rounded-2xl border px-4 py-3 text-[0.8125rem] leading-5 font-medium text-foreground shadow-lg">
                     Hi. I will stay out of the way while you focus, then drop by when it
                     is time to pause.
                   </div>
@@ -473,6 +488,7 @@ export function OnboardingApp() {
                   <Button
                     size="sm"
                     variant="outline"
+                    className="bg-card/85 backdrop-blur-sm hover:bg-card dark:bg-card/80 dark:hover:bg-card"
                     onClick={() => void onTestAppearance()}
                   >
                     <HugeiconsIcon
@@ -504,25 +520,41 @@ export function OnboardingApp() {
                 </p>
               </div>
 
-              <SettingsCard
-                title="Character"
-                description="More Characters can be imported later in Settings → Characters."
-              >
+              <section className="space-y-2">
+                <div className="space-y-0.5 px-0.5">
+                  <h2 className="text-[0.875rem] leading-5 font-semibold tracking-[-0.005em] text-foreground">
+                    Character
+                  </h2>
+                  <p className="text-xs leading-4 text-muted-foreground">
+                    More characters can be imported later in Settings → Characters.
+                  </p>
+                </div>
+
                 {availableCharacters.length > 0 ? (
-                  availableCharacters.map((character) => {
-                    const isSelected = inventory?.selectedId === character.id;
-                    return (
-                      <button
-                        key={character.id}
-                        type="button"
-                        disabled={selectingId !== null}
-                        onClick={() => void onSelectCharacter(character.id)}
-                        className={cn(
-                          "flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                          isSelected && "bg-brand-soft/60",
-                        )}
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {availableCharacters.map((character) => {
+                      const isSelected = inventory?.selectedId === character.id;
+                      const subtitle =
+                        character.author ||
+                        (character.source === "builtin"
+                          ? "Built-in"
+                          : character.source === "development"
+                            ? "Dev"
+                            : "Imported");
+                      return (
+                        <button
+                          key={character.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          disabled={selectingId !== null}
+                          onClick={() => void onSelectCharacter(character.id)}
+                          className={cn(
+                            "flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[var(--control-radius)] border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            isSelected
+                              ? "border-brand bg-brand-soft/45"
+                              : "border-border bg-card hover:border-foreground/20 hover:bg-muted/35",
+                          )}
+                        >
                           <CharacterAvatar
                             id={character.id}
                             name={character.displayName}
@@ -530,83 +562,108 @@ export function OnboardingApp() {
                             source={character.source}
                             size="sm"
                           />
-                          <div className="min-w-0">
-                            <div className="truncate text-[0.875rem] font-medium text-foreground">
-                              {character.displayName}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[0.8125rem] leading-4 font-medium text-foreground">
+                                {character.displayName}
+                              </span>
+                              {isSelected ? (
+                                <span
+                                  aria-label="Selected"
+                                  className="ml-auto size-1.5 shrink-0 rounded-full bg-brand"
+                                />
+                              ) : null}
                             </div>
-                            <div className="truncate text-xs text-muted-foreground">
-                              {character.description || character.author || "Built-in companion"}
+                            <div className="truncate text-[0.6875rem] leading-4 text-muted-foreground">
+                              {subtitle}
                             </div>
                           </div>
-                        </div>
-                        <Badge variant={isSelected ? "info" : "neutral"} dot={isSelected}>
-                          {isSelected ? "Selected" : "Choose"}
-                        </Badge>
-                      </button>
-                    );
-                  })
+                        </button>
+                      );
+                    })}
+                  </div>
                 ) : (
-                  <div className="px-4 py-3 text-xs text-muted-foreground">
+                  <div className="rounded-[var(--radius)] border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
                     Scout is ready to visit.
                   </div>
                 )}
-              </SettingsCard>
+              </section>
 
               <SettingsCard
                 title="Focus rhythm"
-                description="Set interval lengths and when random visits may happen."
+                description="Set interval lengths and when random appearances may happen."
                 status={saveMessage}
                 statusTone={saveTone}
               >
                 <SettingsRow
+                  htmlFor="onboarding-work-minutes"
                   title="Work interval"
                   description="Minutes per focused stretch."
                   control={
                     <div className="flex items-center gap-1.5">
                       <Input
+                        id="onboarding-work-minutes"
                         aria-label="Work interval (minutes)"
                         type="number"
                         inputMode="numeric"
                         min={1}
                         max={180}
-                        className="w-18 text-right tabular-nums"
+                        step={1}
+                        className="w-16 text-right tabular-nums"
                         value={workMinutes}
                         onChange={(e) => setWorkMinutes(e.target.value)}
                         onBlur={() => void commitSettings()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            void commitSettings();
+                          }
+                        }}
                       />
-                      <span className="text-xs text-muted-foreground">min</span>
+                      <span className="w-8 text-left text-xs text-muted-foreground">
+                        min
+                      </span>
                     </div>
                   }
                 />
                 <SettingsRow
+                  htmlFor="onboarding-break-minutes"
                   title="Break interval"
-                  description="Minutes to step back between Work stretches."
+                  description="Minutes to step back between work stretches."
                   control={
                     <div className="flex items-center gap-1.5">
                       <Input
+                        id="onboarding-break-minutes"
                         aria-label="Break interval (minutes)"
                         type="number"
                         inputMode="numeric"
                         min={1}
                         max={180}
-                        className="w-18 text-right tabular-nums"
+                        step={1}
+                        className="w-16 text-right tabular-nums"
                         value={breakMinutes}
                         onChange={(e) => setBreakMinutes(e.target.value)}
                         onBlur={() => void commitSettings()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            void commitSettings();
+                          }
+                        }}
                       />
-                      <span className="text-xs text-muted-foreground">min</span>
+                      <span className="w-8 text-left text-xs text-muted-foreground">
+                        min
+                      </span>
                     </div>
                   }
                 />
                 <SettingsRow
                   title="Active hours"
-                  description="Only trigger random visits inside this local window."
+                  description="Only trigger random appearances inside this local window."
                   control={
                     <div className="flex items-center gap-1.5">
                       <Input
                         aria-label="Active hours start"
                         type="time"
-                        className="w-[6.75rem] tabular-nums"
+                        className="w-[7.25rem] tabular-nums"
                         value={activeStart}
                         onChange={(e) => {
                           setActiveStart(e.target.value);
@@ -617,7 +674,7 @@ export function OnboardingApp() {
                       <Input
                         aria-label="Active hours end"
                         type="time"
-                        className="w-[6.75rem] tabular-nums"
+                        className="w-[7.25rem] tabular-nums"
                         value={activeEnd}
                         onChange={(e) => {
                           setActiveEnd(e.target.value);
@@ -628,22 +685,32 @@ export function OnboardingApp() {
                   }
                 />
                 <SettingsRow
+                  htmlFor="onboarding-daily-cap"
                   title="Daily cap"
-                  description="Maximum random visits per day."
+                  description="Maximum random appearances per day."
                   control={
                     <div className="flex items-center gap-1.5">
                       <Input
+                        id="onboarding-daily-cap"
                         aria-label="Daily cap"
                         type="number"
                         inputMode="numeric"
                         min={1}
                         max={24}
-                        className="w-18 text-right tabular-nums"
+                        step={1}
+                        className="w-16 text-right tabular-nums"
                         value={dailyCap}
                         onChange={(e) => setDailyCap(e.target.value)}
                         onBlur={() => void commitSettings()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            void commitSettings();
+                          }
+                        }}
                       />
-                      <span className="text-xs text-muted-foreground">/ day</span>
+                      <span className="w-8 text-left text-xs text-muted-foreground">
+                        / day
+                      </span>
                     </div>
                   }
                 />
@@ -669,16 +736,32 @@ export function OnboardingApp() {
 
           {currentStep.id === "startup" ? (
             <>
-              <div className="flex flex-col gap-1">
-                <h1 className="text-[1.125rem] leading-6 font-semibold tracking-tight">
-                  Startup behavior
-                </h1>
-                <p className="text-[0.8125rem] leading-5 text-muted-foreground">
-                  Decide how Aside starts on this computer.
-                </p>
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-col gap-1">
+                  <h1 className="text-[1.125rem] leading-6 font-semibold tracking-tight">
+                    Startup behavior
+                  </h1>
+                  <p className="text-[0.8125rem] leading-5 text-muted-foreground">
+                    Decide how Aside starts on this computer.
+                  </p>
+                </div>
+                {saveMessage ? (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className={cn(
+                      "shrink-0 pt-1 text-[0.6875rem] leading-4 font-medium tabular-nums",
+                      saveTone === "error"
+                        ? "text-destructive"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {saveMessage}
+                  </p>
+                ) : null}
               </div>
 
-              <SettingsCard title="Startup">
+              <SettingsCard>
                 <SettingsRow
                   title="Start hidden"
                   description="Launch quietly into the system tray without opening Settings."
@@ -709,6 +792,10 @@ export function OnboardingApp() {
                   }
                 />
               </SettingsCard>
+
+              <p className="text-xs leading-5 text-muted-foreground">
+                You can change these anytime in Settings → General.
+              </p>
             </>
           ) : null}
 
@@ -737,46 +824,52 @@ export function OnboardingApp() {
                 characterName={companionName}
                 characterVersion={selectedCharacter?.version}
                 characterSource={selectedCharacter?.source}
-                sampleLine="Whenever you are ready, I will keep things light from the tray."
+                sampleLine="I will stay quiet in the tray until you are ready."
               />
 
               <SettingsCard title="Summary">
-                <SettingsRow
-                  title="Character"
-                  control={
-                    <span className="text-[0.8125rem] font-medium text-foreground">
-                      {companionName}
-                    </span>
-                  }
-                />
-                <SettingsRow
-                  title="Focus timer"
-                  control={
-                    <span className="text-[0.8125rem] font-medium text-foreground tabular-nums">
-                      {settings?.workMinutes ?? workMinutes}m work ·{" "}
-                      {settings?.breakMinutes ?? breakMinutes}m break
-                    </span>
-                  }
-                />
-                <SettingsRow
-                  title="Random window"
-                  control={
-                    <span className="text-[0.8125rem] font-medium text-foreground tabular-nums">
-                      {formatTime(settings?.randomActiveStartMinutes ?? 540)}–
-                      {formatTime(settings?.randomActiveEndMinutes ?? 1080)} ·{" "}
-                      {settings?.randomDailyCap ?? dailyCap}/day
-                    </span>
-                  }
-                />
-                <SettingsRow
-                  title="Startup"
-                  control={
-                    <span className="text-[0.8125rem] font-medium text-foreground">
-                      {startHidden ? "Start hidden" : "Open Settings"}
-                      {autostart?.enabled ? " · Launch at sign-in" : ""}
-                    </span>
-                  }
-                />
+                <div className="grid divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+                  <div className="divide-y divide-border">
+                    <div className="flex flex-col gap-0.5 px-4 py-2.5">
+                      <span className="text-[0.6875rem] font-medium text-muted-foreground">
+                        Character
+                      </span>
+                      <span className="truncate text-[0.8125rem] font-medium text-foreground">
+                        {companionName}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-0.5 px-4 py-2.5">
+                      <span className="text-[0.6875rem] font-medium text-muted-foreground">
+                        Focus timer
+                      </span>
+                      <span className="text-[0.8125rem] font-medium text-foreground tabular-nums">
+                        {settings?.workMinutes ?? workMinutes} min work ·{" "}
+                        {settings?.breakMinutes ?? breakMinutes} min break
+                      </span>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-border">
+                    <div className="flex flex-col gap-0.5 px-4 py-2.5">
+                      <span className="text-[0.6875rem] font-medium text-muted-foreground">
+                        Random window
+                      </span>
+                      <span className="text-[0.8125rem] font-medium text-foreground tabular-nums">
+                        {settings?.randomEnabled === false
+                          ? "Off"
+                          : `${formatDisplayTime(settings?.randomActiveStartMinutes ?? 540)}–${formatDisplayTime(settings?.randomActiveEndMinutes ?? 1080)} · ${settings?.randomDailyCap ?? dailyCap}/day`}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-0.5 px-4 py-2.5">
+                      <span className="text-[0.6875rem] font-medium text-muted-foreground">
+                        Startup
+                      </span>
+                      <span className="truncate text-[0.8125rem] font-medium text-foreground">
+                        {startHidden ? "Start hidden" : "Open Settings"}
+                        {autostart?.enabled ? " · Launch at sign-in" : ""}
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </SettingsCard>
             </>
           ) : null}
@@ -804,26 +897,17 @@ export function OnboardingApp() {
 
         <div className="flex items-center gap-2">
           {!isLastStep ? (
-            <>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => goToStep(stepIndex + 1)}
-              >
-                Skip
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => goToStep(stepIndex + 1)}
-              >
-                Next
-                <HugeiconsIcon
-                  icon={ArrowRight01Icon}
-                  className="size-3.5"
-                  strokeWidth={1.8}
-                />
-              </Button>
-            </>
+            <Button
+              size="sm"
+              onClick={() => goToStep(stepIndex + 1)}
+            >
+              Next
+              <HugeiconsIcon
+                icon={ArrowRight01Icon}
+                className="size-3.5"
+                strokeWidth={1.8}
+              />
+            </Button>
           ) : (
             <>
               <Button

@@ -12,6 +12,7 @@ import {
   Message01Icon,
   Moon01Icon,
   PlayIcon,
+  RefreshIcon,
   Settings01Icon,
   Sun01Icon,
   UserIcon,
@@ -35,7 +36,7 @@ import {
   exportDiagnosticLog,
   loadAutostartStatus,
   loadCharacterInventory,
-  loadRecentVisits,
+  loadRecentVisitsPage,
   loadSettings,
   loadTimerSnapshot,
   openAlphaNotes,
@@ -46,6 +47,7 @@ import {
   triggerTestAppearance,
   type AutostartStatus,
   type RecentVisit,
+  type VisitCounts,
 } from "./ipc";
 import { CharactersSection } from "./CharactersSection";
 import { LineCatalogSection } from "./LineCatalogSection";
@@ -68,6 +70,39 @@ type Page =
   | "cli";
 
 type OutcomeFilter = "all" | RecentVisit["outcome"];
+
+type ScheduleSection = "focus" | "random" | "nudges" | "advanced";
+
+type ScheduleErrorField =
+  | "workMinutes"
+  | "breakMinutes"
+  | "snoozeMinutes"
+  | "activeHours"
+  | "intervalRange"
+  | "randomDailyCap"
+  | "randomCooldown"
+  | "waterMinutes"
+  | "breakActiveMinutes"
+  | "awayMinutes";
+
+const FIELD_SECTION: Record<keyof FormState, ScheduleSection | null> = {
+  workMinutes: "focus",
+  breakMinutes: "focus",
+  snoozeMinutes: "focus",
+  randomEnabled: "random",
+  randomActiveStart: "random",
+  randomActiveEnd: "random",
+  randomIntervalMin: "random",
+  randomIntervalMax: "random",
+  randomDailyCap: "advanced",
+  randomCooldown: "advanced",
+  waterEnabled: "nudges",
+  waterMinutes: "nudges",
+  breakEnabled: "nudges",
+  breakActiveMinutes: "nudges",
+  awayMinutes: "advanced",
+  startHidden: null,
+};
 
 type FormState = {
   workMinutes: string;
@@ -150,7 +185,7 @@ const TRIGGER_KIND: Record<string, string> = {
   "tray.test": "Make an appearance",
   "pomodoro.work_completed": "Work completed",
   "pomodoro.break_completed": "Break completed",
-  "random.appearance": "Random schedule",
+  "random.appearance": "Random appearance",
   "reminder.water": "Water",
   "reminder.take_break": "Take-a-break",
   "reminder.personal": "Personal reminder",
@@ -163,6 +198,18 @@ const OUTCOME_LABEL: Record<RecentVisit["outcome"], string> = {
   merged: "Merged",
   silenced: "Silenced",
   replaced: "Replaced",
+};
+
+const VISITS_PAGE_SIZE = 20;
+
+const emptyVisitCounts: VisitCounts = {
+  all: 0,
+  presented: 0,
+  missed: 0,
+  dropped: 0,
+  merged: 0,
+  silenced: 0,
+  replaced: 0,
 };
 
 const OUTCOME_BADGE: Record<
@@ -185,11 +232,20 @@ export function SettingsApp() {
   const [snapshot, setSnapshot] = useState<TimerSnapshot | null>(null);
   const [inventory, setInventory] = useState<CharacterInventory | null>(null);
   const [visits, setVisits] = useState<RecentVisit[]>([]);
+  const [visitCounts, setVisitCounts] = useState<VisitCounts>(emptyVisitCounts);
+  const [visitsTotal, setVisitsTotal] = useState(0);
+  const [visitsOffset, setVisitsOffset] = useState(0);
+  const [visitsBusy, setVisitsBusy] = useState(false);
   const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>("all");
+  const visitsRequestRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveSection, setSaveSection] = useState<ScheduleSection | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<ScheduleErrorField, string>>
+  >({});
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [autostart, setAutostart] = useState<AutostartStatus | null>(null);
   const [autostartBusy, setAutostartBusy] = useState(false);
@@ -308,60 +364,105 @@ export function SettingsApp() {
     };
   }, []);
 
+  const refreshVisits = useCallback(
+    async (
+      nextOutcome: OutcomeFilter = outcomeFilter,
+      nextOffset: number = visitsOffset,
+    ) => {
+      const requestId = ++visitsRequestRef.current;
+      setVisitsBusy(true);
+      try {
+        const result = await loadRecentVisitsPage({
+          outcome: nextOutcome === "all" ? null : nextOutcome,
+          offset: nextOffset,
+          limit: VISITS_PAGE_SIZE,
+        });
+        if (requestId !== visitsRequestRef.current) {
+          return;
+        }
+        if (result.total > 0 && result.offset >= result.total) {
+          const lastOffset =
+            Math.floor((result.total - 1) / VISITS_PAGE_SIZE) * VISITS_PAGE_SIZE;
+          if (lastOffset !== nextOffset) {
+            setVisitsOffset(lastOffset);
+            return;
+          }
+        }
+        setVisits(result.items);
+        setVisitsTotal(result.total);
+        setVisitCounts(result.counts);
+      } catch (loadError) {
+        if (requestId === visitsRequestRef.current) {
+          setError(messageOf(loadError));
+        }
+      } finally {
+        if (requestId === visitsRequestRef.current) {
+          setVisitsBusy(false);
+        }
+      }
+    },
+    [outcomeFilter, visitsOffset],
+  );
+
   useEffect(() => {
     if (page !== "visits") {
       return;
     }
-    void loadRecentVisits()
-      .then(setVisits)
-      .catch((loadError) => setError(messageOf(loadError)));
-  }, [page]);
+    void refreshVisits(outcomeFilter, visitsOffset);
+    const onFocus = () => {
+      void refreshVisits(outcomeFilter, visitsOffset);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [page, outcomeFilter, visitsOffset, refreshVisits]);
 
-  const commitForm = useCallback(async (candidate: FormState) => {
-    if (!loadedRef.current) {
-      return;
-    }
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    setSaveState("saving");
-    setSaveMessage("Saving…");
-    try {
-      const settings = await saveSettings({
-        workMinutes: parseInteger(candidate.workMinutes, "Work"),
-        breakMinutes: parseInteger(candidate.breakMinutes, "Break"),
-        snoozeMinutes: parseInteger(candidate.snoozeMinutes, "Snooze appearances"),
-        randomEnabled: candidate.randomEnabled,
-        randomActiveStartMinutes: parseTime(candidate.randomActiveStart, "Active hours start"),
-        randomActiveEndMinutes: parseTime(candidate.randomActiveEnd, "Active hours end"),
-        randomIntervalMinMinutes: parseInteger(candidate.randomIntervalMin, "Interval minimum"),
-        randomIntervalMaxMinutes: parseInteger(candidate.randomIntervalMax, "Interval maximum"),
-        randomDailyCap: parseInteger(candidate.randomDailyCap, "Daily cap"),
-        randomCooldownMinutes: parseInteger(candidate.randomCooldown, "Send away cooldown"),
-        waterEnabled: candidate.waterEnabled,
-        waterMinutes: parseInteger(candidate.waterMinutes, "Water"),
-        breakEnabled: candidate.breakEnabled,
-        breakActiveMinutes: parseInteger(candidate.breakActiveMinutes, "Take-a-break"),
-        awayMinutes: parseInteger(candidate.awayMinutes, "Away"),
-        startHidden: candidate.startHidden,
-      });
-      const persisted = formFromSettings(settings);
-      setSavedForm(persisted);
-      setSaveState("saved");
-      setSaveMessage("Saved");
-      if (savedTimerRef.current !== null) {
-        window.clearTimeout(savedTimerRef.current);
+  const commitForm = useCallback(
+    async (candidate: FormState, section: ScheduleSection | null = null) => {
+      if (!loadedRef.current) {
+        return;
       }
-      savedTimerRef.current = window.setTimeout(() => {
-        setSaveState("idle");
-        setSaveMessage(null);
-      }, 2200);
-    } catch (saveError) {
-      setSaveState("error");
-      setSaveMessage(messageOf(saveError));
-    }
-  }, []);
+      if (debounceRef.current !== null) {
+        window.clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      if (section) {
+        setSaveSection(section);
+      }
+
+      const validation = validateScheduleForm(candidate);
+      if (validation.errors || !validation.payload) {
+        setFieldErrors(validation.errors ?? {});
+        setSaveState("error");
+        setSaveMessage("Fix highlighted values.");
+        return;
+      }
+
+      setFieldErrors({});
+      setSaveState("saving");
+      setSaveMessage("Saving…");
+      try {
+        const settings = await saveSettings(validation.payload);
+        const persisted = formFromSettings(settings);
+        setSavedForm(persisted);
+        setSaveState("saved");
+        setSaveMessage("Saved");
+        if (savedTimerRef.current !== null) {
+          window.clearTimeout(savedTimerRef.current);
+        }
+        savedTimerRef.current = window.setTimeout(() => {
+          setSaveState("idle");
+          setSaveMessage(null);
+          setSaveSection(null);
+        }, 2200);
+      } catch (saveError) {
+        setSaveState("error");
+        setSaveMessage(messageOf(saveError));
+      }
+    },
+    [],
+  );
 
   function updateField<K extends keyof FormState>(
     key: K,
@@ -371,25 +472,29 @@ export function SettingsApp() {
     const next = { ...formRef.current, [key]: value };
     formRef.current = next;
     setForm(next);
+    const section = FIELD_SECTION[key];
     if (savedTimerRef.current !== null) {
       window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = null;
     }
     if (immediate) {
-      void commitForm(next);
+      void commitForm(next, section);
       return;
     }
     if (debounceRef.current !== null) {
       window.clearTimeout(debounceRef.current);
     }
     debounceRef.current = window.setTimeout(() => {
-      void commitForm(formRef.current);
+      void commitForm(formRef.current, section);
     }, 350);
   }
 
-  function flushSave() {
-    if (JSON.stringify(formRef.current) !== JSON.stringify(savedForm)) {
-      void commitForm(formRef.current);
+  function flushSave(section?: ScheduleSection) {
+    if (
+      JSON.stringify(formRef.current) !== JSON.stringify(savedForm) ||
+      Object.keys(fieldErrors).length > 0
+    ) {
+      void commitForm(formRef.current, section ?? saveSection);
     }
   }
 
@@ -457,29 +562,29 @@ export function SettingsApp() {
     [inventory],
   );
 
-  const visitCounts = useMemo(() => {
-    const counts: Record<OutcomeFilter, number> = {
-      all: visits.length,
-      presented: 0,
-      missed: 0,
-      dropped: 0,
-      merged: 0,
-      silenced: 0,
-      replaced: 0,
-    };
+  const groupedVisits = useMemo(() => {
+    const groups: { dayKey: string; label: string; items: RecentVisit[] }[] = [];
     for (const visit of visits) {
-      counts[visit.outcome] += 1;
+      const date = new Date(visit.atUtcMs);
+      const dayKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+      const current = groups[groups.length - 1];
+      if (current && current.dayKey === dayKey) {
+        current.items.push(visit);
+      } else {
+        groups.push({
+          dayKey,
+          label: formatVisitDay(date),
+          items: [visit],
+        });
+      }
     }
-    return counts;
+    return groups;
   }, [visits]);
 
-  const filteredVisits = useMemo(
-    () =>
-      outcomeFilter === "all"
-        ? visits
-        : visits.filter((visit) => visit.outcome === outcomeFilter),
-    [visits, outcomeFilter],
-  );
+  const visitsPageIndex = Math.floor(visitsOffset / VISITS_PAGE_SIZE);
+  const visitsPageCount = Math.max(1, Math.ceil(visitsTotal / VISITS_PAGE_SIZE));
+  const visitsRangeStart = visitsTotal === 0 ? 0 : visitsOffset + 1;
+  const visitsRangeEnd = Math.min(visitsOffset + visits.length, visitsTotal);
 
   const filterOptions = useMemo(
     () => [
@@ -496,6 +601,16 @@ export function SettingsApp() {
 
   const activeNavLabel = NAV_ITEMS.find((item) => item.id === page)?.label ?? "Settings";
   const statusTone = saveState === "error" ? "error" : "neutral";
+  const sectionStatus = (section: ScheduleSection) =>
+    saveSection === section ? saveMessage : null;
+  const sectionHasError = (fields: ScheduleErrorField[]) =>
+    fields.some((field) => Boolean(fieldErrors[field]));
+  const statusFor = (section: ScheduleSection, fields: ScheduleErrorField[]) =>
+    sectionHasError(fields)
+      ? "Check values"
+      : sectionStatus(section);
+  const toneFor = (fields: ScheduleErrorField[]) =>
+    sectionHasError(fields) ? "error" : statusTone;
   const mac = isMacPlatform();
 
   return (
@@ -571,7 +686,7 @@ export function SettingsApp() {
         <WindowTitlebar title={activeNavLabel} />
 
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-3xl space-y-5 px-8 pt-6 pb-12">
+          <div className="mx-auto w-full max-w-3xl space-y-4 px-8 pt-4 pb-10">
             {page === "general" ? (
               <>
                 <PageHeader
@@ -717,14 +832,22 @@ export function SettingsApp() {
               <>
                 <PageHeader
                   title="Focus & schedules"
-                  description="Changes save automatically. Timer durations apply the next time you press Start."
+                  description="Changes save automatically."
                 />
 
                 <SettingsCard
                   title="Focus timer"
-                  description="Set interval lengths and how long snooze holds back visits."
-                  status={saveMessage}
-                  statusTone={statusTone}
+                  description="Interval durations apply the next time you press Start."
+                  status={statusFor("focus", [
+                    "workMinutes",
+                    "breakMinutes",
+                    "snoozeMinutes",
+                  ])}
+                  statusTone={toneFor([
+                    "workMinutes",
+                    "breakMinutes",
+                    "snoozeMinutes",
+                  ])}
                 >
                   <NumberRow
                     id="work-minutes"
@@ -734,40 +857,45 @@ export function SettingsApp() {
                     min={1}
                     max={180}
                     unit="min"
+                    error={fieldErrors.workMinutes}
                     onChange={(v) => updateField("workMinutes", v)}
-                    onBlur={flushSave}
+                    onBlur={() => flushSave("focus")}
                   />
                   <NumberRow
                     id="break-minutes"
                     title="Break interval"
-                    description="Minutes to step back between Work stretches."
+                    description="Minutes to step back between work stretches."
                     value={form.breakMinutes}
                     min={1}
                     max={180}
                     unit="min"
+                    error={fieldErrors.breakMinutes}
                     onChange={(v) => updateField("breakMinutes", v)}
-                    onBlur={flushSave}
+                    onBlur={() => flushSave("focus")}
                   />
                   <NumberRow
                     id="snooze-minutes"
                     title="Snooze appearances"
-                    description="How long visits stay quiet when snoozed from the tray."
+                    description="How long appearances stay quiet when snoozed from the tray."
                     value={form.snoozeMinutes}
                     min={5}
                     max={480}
                     unit="min"
+                    error={fieldErrors.snoozeMinutes}
                     onChange={(v) => updateField("snoozeMinutes", v)}
-                    onBlur={flushSave}
+                    onBlur={() => flushSave("focus")}
                   />
                 </SettingsCard>
 
                 <SettingsCard
                   title="Random appearances"
-                  description="Occasional visits during active hours. Skips Work and never queues."
+                  description="Occasional appearances during active hours. Skips work and never queues."
+                  status={statusFor("random", ["activeHours", "intervalRange"])}
+                  statusTone={toneFor(["activeHours", "intervalRange"])}
                 >
                   <SettingsRow
-                    title="Enable random visits"
-                    description="Let your Character drop by on an irregular rhythm."
+                    title="Enable random appearances"
+                    description="Let your character drop by on an irregular rhythm."
                     control={
                       <Switch
                         aria-label="Enable random appearances"
@@ -780,13 +908,17 @@ export function SettingsApp() {
                   />
                   <SettingsRow
                     title="Active hours"
-                    description="Only trigger random visits inside this local window."
+                    description="Only trigger inside this local window."
+                    disabled={!form.randomEnabled}
+                    error={fieldErrors.activeHours}
                     control={
                       <div className="flex items-center gap-1.5">
                         <Input
                           aria-label="Active hours start"
+                          aria-invalid={Boolean(fieldErrors.activeHours)}
                           type="time"
-                          className="w-[6.75rem] tabular-nums"
+                          disabled={!form.randomEnabled}
+                          className="w-[7.25rem] tabular-nums"
                           value={form.randomActiveStart}
                           onChange={(e) =>
                             updateField("randomActiveStart", e.target.value, true)
@@ -795,8 +927,10 @@ export function SettingsApp() {
                         <span className="text-xs text-muted-foreground">to</span>
                         <Input
                           aria-label="Active hours end"
+                          aria-invalid={Boolean(fieldErrors.activeHours)}
                           type="time"
-                          className="w-[6.75rem] tabular-nums"
+                          disabled={!form.randomEnabled}
+                          className="w-[7.25rem] tabular-nums"
                           value={form.randomActiveEnd}
                           onChange={(e) =>
                             updateField("randomActiveEnd", e.target.value, true)
@@ -807,37 +941,57 @@ export function SettingsApp() {
                   />
                   <SettingsRow
                     title="Interval range"
-                    description="Minimum and maximum minutes between random visits."
+                    description="Minimum and maximum minutes between appearances."
+                    disabled={!form.randomEnabled}
+                    error={fieldErrors.intervalRange}
                     control={
                       <div className="flex items-center gap-1.5">
                         <Input
                           aria-label="Interval minimum (minutes)"
+                          aria-invalid={Boolean(fieldErrors.intervalRange)}
                           type="number"
                           inputMode="numeric"
                           min={1}
                           max={180}
+                          step={1}
+                          disabled={!form.randomEnabled}
                           className="w-16 text-right tabular-nums"
                           value={form.randomIntervalMin}
                           onChange={(e) =>
                             updateField("randomIntervalMin", e.target.value)
                           }
-                          onBlur={flushSave}
+                          onBlur={() => flushSave("random")}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              flushSave("random");
+                            }
+                          }}
                         />
                         <span className="text-xs text-muted-foreground">–</span>
                         <Input
                           aria-label="Interval maximum (minutes)"
+                          aria-invalid={Boolean(fieldErrors.intervalRange)}
                           type="number"
                           inputMode="numeric"
                           min={1}
                           max={180}
+                          step={1}
+                          disabled={!form.randomEnabled}
                           className="w-16 text-right tabular-nums"
                           value={form.randomIntervalMax}
                           onChange={(e) =>
                             updateField("randomIntervalMax", e.target.value)
                           }
-                          onBlur={flushSave}
+                          onBlur={() => flushSave("random")}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              flushSave("random");
+                            }
+                          }}
                         />
-                        <span className="text-xs text-muted-foreground">min</span>
+                        <span className="w-6 text-right text-xs text-muted-foreground">
+                          min
+                        </span>
                       </div>
                     }
                   />
@@ -845,26 +999,48 @@ export function SettingsApp() {
 
                 <SettingsCard
                   title="Nudges"
-                  description="Water waits while you are Away, then plays once you return. Take-a-break treats Away as a break and restarts its count."
+                  status={statusFor("nudges", [
+                    "waterMinutes",
+                    "breakActiveMinutes",
+                  ])}
+                  statusTone={toneFor(["waterMinutes", "breakActiveMinutes"])}
                 >
                   <SettingsRow
+                    htmlFor="water-minutes"
                     title="Water nudge"
-                    description="Gentle reminder to take a sip."
+                    description="Waits while you are away, then plays once you return."
+                    error={fieldErrors.waterMinutes}
                     control={
                       <div className="flex items-center gap-2.5">
                         <div className="flex items-center gap-1.5">
                           <Input
+                            id="water-minutes"
                             aria-label="Water (minutes)"
+                            aria-invalid={Boolean(fieldErrors.waterMinutes)}
                             type="number"
                             inputMode="numeric"
                             min={1}
                             max={180}
+                            step={1}
+                            disabled={!form.waterEnabled}
                             className="w-16 text-right tabular-nums"
                             value={form.waterMinutes}
                             onChange={(e) => updateField("waterMinutes", e.target.value)}
-                            onBlur={flushSave}
+                            onBlur={() => flushSave("nudges")}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                flushSave("nudges");
+                              }
+                            }}
                           />
-                          <span className="text-xs text-muted-foreground">min</span>
+                          <span
+                            className={cn(
+                              "w-6 text-xs text-muted-foreground",
+                              !form.waterEnabled && "opacity-50",
+                            )}
+                          >
+                            min
+                          </span>
                         </div>
                         <Switch
                           aria-label="Water"
@@ -877,25 +1053,43 @@ export function SettingsApp() {
                     }
                   />
                   <SettingsRow
+                    htmlFor="take-break-minutes"
                     title="Take-a-break nudge"
-                    description="Prompt to step away after continuous activity."
+                    description="Treats away time as a break and restarts its count."
+                    error={fieldErrors.breakActiveMinutes}
                     control={
                       <div className="flex items-center gap-2.5">
                         <div className="flex items-center gap-1.5">
                           <Input
+                            id="take-break-minutes"
                             aria-label="Take-a-break active minutes"
+                            aria-invalid={Boolean(fieldErrors.breakActiveMinutes)}
                             type="number"
                             inputMode="numeric"
                             min={1}
                             max={180}
+                            step={1}
+                            disabled={!form.breakEnabled}
                             className="w-16 text-right tabular-nums"
                             value={form.breakActiveMinutes}
                             onChange={(e) =>
                               updateField("breakActiveMinutes", e.target.value)
                             }
-                            onBlur={flushSave}
+                            onBlur={() => flushSave("nudges")}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                flushSave("nudges");
+                              }
+                            }}
                           />
-                          <span className="text-xs text-muted-foreground">min</span>
+                          <span
+                            className={cn(
+                              "w-6 text-xs text-muted-foreground",
+                              !form.breakEnabled && "opacity-50",
+                            )}
+                          >
+                            min
+                          </span>
                         </div>
                         <Switch
                           aria-label="Take-a-break"
@@ -909,40 +1103,66 @@ export function SettingsApp() {
                   />
                 </SettingsCard>
 
-                <AdvancedDisclosure label="Advanced tuning">
-                  <SettingsCard>
+                <AdvancedDisclosure
+                  label="Advanced tuning"
+                  defaultOpen={sectionHasError([
+                    "randomDailyCap",
+                    "randomCooldown",
+                    "awayMinutes",
+                  ])}
+                >
+                  <SettingsCard
+                    status={statusFor("advanced", [
+                      "randomDailyCap",
+                      "randomCooldown",
+                      "awayMinutes",
+                    ])}
+                    statusTone={toneFor([
+                      "randomDailyCap",
+                      "randomCooldown",
+                      "awayMinutes",
+                    ])}
+                  >
                     <NumberRow
                       id="daily-cap"
                       title="Daily cap"
-                      description="Maximum random visits allowed per day."
+                      description="Maximum random appearances allowed per day."
                       value={form.randomDailyCap}
                       min={1}
                       max={24}
                       unit="visits"
+                      unitClassName="w-9 text-left"
+                      disabled={!form.randomEnabled}
+                      error={fieldErrors.randomDailyCap}
                       onChange={(v) => updateField("randomDailyCap", v)}
-                      onBlur={flushSave}
+                      onBlur={() => flushSave("advanced")}
                     />
                     <NumberRow
                       id="cooldown-minutes"
                       title="Send away cooldown"
-                      description="Quiet period after you dismiss a Character early."
+                      description="Quiet period after you dismiss a character early."
                       value={form.randomCooldown}
                       min={1}
                       max={480}
                       unit="min"
+                      unitClassName="w-9 text-left"
+                      disabled={!form.randomEnabled}
+                      error={fieldErrors.randomCooldown}
                       onChange={(v) => updateField("randomCooldown", v)}
-                      onBlur={flushSave}
+                      onBlur={() => flushSave("advanced")}
                     />
                     <NumberRow
                       id="away-minutes"
                       title="Away threshold"
-                      description="Minutes without input before Aside counts you as Away."
+                      description="Minutes without input before Aside counts you as away."
                       value={form.awayMinutes}
                       min={1}
                       max={180}
                       unit="min"
+                      unitClassName="w-9 text-left"
+                      error={fieldErrors.awayMinutes}
                       onChange={(v) => updateField("awayMinutes", v)}
-                      onBlur={flushSave}
+                      onBlur={() => flushSave("advanced")}
                     />
                   </SettingsCard>
                 </AdvancedDisclosure>
@@ -962,7 +1182,7 @@ export function SettingsApp() {
               <>
                 <PageHeader
                   title="Line catalog"
-                  description="Shared lines used when a Character does not define its own Dialogue for a Trigger."
+                  description="Shared lines used when a character does not define its own dialogue for a trigger."
                 />
                 <LineCatalogSection onError={setError} onNotice={setNotice} />
               </>
@@ -982,60 +1202,133 @@ export function SettingsApp() {
               <>
                 <PageHeader
                   title="Recent visits"
-                  description="The last seven days of Triggers and Visit outcomes, stored locally."
+                  description="The last seven days of triggers and visit outcomes, stored locally."
+                  actions={
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={visitsBusy}
+                      onClick={() => void refreshVisits()}
+                    >
+                      <HugeiconsIcon
+                        icon={RefreshIcon}
+                        className="size-3.5"
+                        strokeWidth={1.8}
+                      />
+                      Refresh
+                    </Button>
+                  }
                 />
 
-                {visits.length > 0 ? (
-                  <div className="overflow-x-auto pb-1">
+                {visitCounts.all > 0 ? (
+                  <div className="overflow-x-auto pb-0.5">
                     <SegmentedControl
                       ariaLabel="Filter visits by outcome"
                       value={outcomeFilter}
                       options={filterOptions}
-                      onValueChange={setOutcomeFilter}
+                      onValueChange={(next) => {
+                        setOutcomeFilter(next);
+                        setVisitsOffset(0);
+                      }}
                     />
                   </div>
                 ) : null}
 
-                {filteredVisits.length === 0 ? (
+                {visits.length === 0 ? (
                   <EmptyState
                     icon={HistoryIcon}
                     title={
-                      visits.length === 0
+                      visitCounts.all === 0
                         ? "No visits yet"
                         : "No matching visits"
                     }
                     description={
-                      visits.length === 0
+                      visitCounts.all === 0
                         ? "Trigger Make an appearance from General or the tray to see one here."
                         : "Try switching the outcome filter back to All."
                     }
                   />
                 ) : (
-                  <SettingsCard className="[contain:layout_style]">
-                    {filteredVisits.map((visit, index) => (
-                      <div
-                        key={`${visit.atUtcMs}-${visit.trigger}-${visit.outcome}-${index}`}
-                        className="flex items-start justify-between gap-3 px-4 py-3 text-sm"
+                  <div className="space-y-4">
+                    {groupedVisits.map((group) => (
+                      <SettingsCard
+                        key={group.dayKey}
+                        title={group.label}
+                        className="[contain:layout_style]"
                       >
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-[0.8125rem] font-medium text-foreground">
-                              {visit.label ?? TRIGGER_KIND[visit.trigger] ?? visit.trigger}
-                            </p>
-                            <Badge variant={OUTCOME_BADGE[visit.outcome]} dot>
-                              {OUTCOME_LABEL[visit.outcome]}
-                            </Badge>
-                          </div>
-                          {visit.reason ? (
-                            <p className="text-xs text-muted-foreground">{visit.reason}</p>
-                          ) : null}
-                        </div>
-                        <span className="shrink-0 text-[0.6875rem] text-muted-foreground tabular-nums">
-                          {formatVisitTime(visit.atUtcMs)}
-                        </span>
-                      </div>
+                        {group.items.map((visit, index) => {
+                          const detail = visitDetail(visit);
+                          return (
+                            <div
+                              key={`${visit.atUtcMs}-${visit.trigger}-${visit.outcome}-${index}`}
+                              className="flex items-center justify-between gap-4 px-4 py-2 text-sm"
+                            >
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <p className="truncate text-[0.8125rem] leading-5 font-medium text-foreground">
+                                  {visit.label ?? TRIGGER_KIND[visit.trigger] ?? visit.trigger}
+                                </p>
+                                {detail ? (
+                                  <p className="text-xs leading-4 text-muted-foreground">
+                                    {detail}
+                                  </p>
+                                ) : null}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-3">
+                                <Badge variant={OUTCOME_BADGE[visit.outcome]} dot>
+                                  {OUTCOME_LABEL[visit.outcome]}
+                                </Badge>
+                                <span
+                                  title={formatVisitFullTime(visit.atUtcMs)}
+                                  className="w-[4.25rem] text-right text-[0.6875rem] text-muted-foreground tabular-nums"
+                                >
+                                  {formatVisitTime(visit.atUtcMs)}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </SettingsCard>
                     ))}
-                  </SettingsCard>
+
+                    {visitsTotal > VISITS_PAGE_SIZE ? (
+                      <div className="flex items-center justify-between gap-3 pt-1">
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {visitsRangeStart}–{visitsRangeEnd} of {visitsTotal}
+                          <span className="mx-1.5 text-muted-foreground/45">·</span>
+                          Page {visitsPageIndex + 1} of {visitsPageCount}
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={visitsBusy || visitsOffset === 0}
+                            onClick={() =>
+                              setVisitsOffset((current) =>
+                                Math.max(0, current - VISITS_PAGE_SIZE),
+                              )
+                            }
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={
+                              visitsBusy ||
+                              visitsOffset + VISITS_PAGE_SIZE >= visitsTotal
+                            }
+                            onClick={() =>
+                              setVisitsOffset(
+                                (current) => current + VISITS_PAGE_SIZE,
+                              )
+                            }
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                 )}
               </>
             ) : null}
@@ -1044,7 +1337,7 @@ export function SettingsApp() {
               <>
                 <PageHeader
                   title="CLI & skills"
-                  description="Set up the local aside command and install the skill into your AI harnesses. Changes apply right away."
+                  description="Set up the local aside command and install the skill into your AI harnesses."
                 />
                 <CliSetupSection onNotice={setNotice} onError={setError} />
                 <SkillSection onNotice={setNotice} onError={setError} />
@@ -1095,6 +1388,9 @@ function NumberRow({
   min,
   max,
   unit,
+  unitClassName = "w-6 text-right",
+  disabled = false,
+  error,
   onChange,
   onBlur,
 }: {
@@ -1105,6 +1401,9 @@ function NumberRow({
   min: number;
   max: number;
   unit: string;
+  unitClassName?: string;
+  disabled?: boolean;
+  error?: string | null;
   onChange: (value: string) => void;
   onBlur: () => void;
 }) {
@@ -1113,6 +1412,8 @@ function NumberRow({
       htmlFor={id}
       title={title}
       description={description}
+      disabled={disabled}
+      error={error}
       control={
         <div className="flex items-center gap-1.5">
           <Input
@@ -1122,6 +1423,8 @@ function NumberRow({
             min={min}
             max={max}
             step={1}
+            disabled={disabled}
+            aria-invalid={Boolean(error)}
             className="w-16 text-right tabular-nums"
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -1132,7 +1435,15 @@ function NumberRow({
               }
             }}
           />
-          <span className="w-9 text-xs text-muted-foreground">{unit}</span>
+          <span
+            className={cn(
+              "text-xs text-muted-foreground",
+              unitClassName,
+              disabled && "opacity-50",
+            )}
+          >
+            {unit}
+          </span>
         </div>
       }
     />
@@ -1196,17 +1507,159 @@ function parseTime(value: string, label: string) {
   return hours * 60 + minutes;
 }
 
-function parseInteger(value: string, label: string) {
+function parseRange(
+  value: string,
+  label: string,
+  min: number,
+  max: number,
+): { value: number | null; error: string | null } {
   if (value.trim() === "") {
-    throw new Error(`${label} must be a whole number.`);
+    return { value: null, error: `${label} must be a whole number.` };
   }
   const parsed = Number(value);
   if (!Number.isInteger(parsed)) {
-    throw new Error(`${label} must be a whole number.`);
+    return { value: null, error: `${label} must be a whole number.` };
   }
-  return parsed;
+  if (parsed < min || parsed > max) {
+    return { value: null, error: `Enter a number between ${min} and ${max}.` };
+  }
+  return { value: parsed, error: null };
+}
+
+function validateScheduleForm(candidate: FormState) {
+  const errors: Partial<Record<ScheduleErrorField, string>> = {};
+
+  const work = parseRange(candidate.workMinutes, "Work interval", 1, 180);
+  if (work.error) errors.workMinutes = work.error;
+
+  const rest = parseRange(candidate.breakMinutes, "Break interval", 1, 180);
+  if (rest.error) errors.breakMinutes = rest.error;
+
+  const snooze = parseRange(candidate.snoozeMinutes, "Snooze appearances", 5, 480);
+  if (snooze.error) errors.snoozeMinutes = snooze.error;
+
+  let activeStart: number | null = null;
+  let activeEnd: number | null = null;
+  try {
+    activeStart = parseTime(candidate.randomActiveStart, "Active hours start");
+    activeEnd = parseTime(candidate.randomActiveEnd, "Active hours end");
+    if (activeStart >= activeEnd) {
+      errors.activeHours = "Start time must be before end time.";
+    }
+  } catch (err) {
+    errors.activeHours = messageOf(err);
+  }
+
+  const intervalMin = parseRange(
+    candidate.randomIntervalMin,
+    "Interval minimum",
+    1,
+    180,
+  );
+  const intervalMax = parseRange(
+    candidate.randomIntervalMax,
+    "Interval maximum",
+    1,
+    180,
+  );
+  if (intervalMin.error) {
+    errors.intervalRange = intervalMin.error;
+  } else if (intervalMax.error) {
+    errors.intervalRange = intervalMax.error;
+  } else if (
+    intervalMin.value !== null &&
+    intervalMax.value !== null &&
+    intervalMin.value > intervalMax.value
+  ) {
+    errors.intervalRange = "Minimum must be at most the maximum.";
+  }
+
+  const dailyCap = parseRange(candidate.randomDailyCap, "Daily cap", 1, 24);
+  if (dailyCap.error) errors.randomDailyCap = dailyCap.error;
+
+  const cooldown = parseRange(
+    candidate.randomCooldown,
+    "Send away cooldown",
+    1,
+    480,
+  );
+  if (cooldown.error) errors.randomCooldown = cooldown.error;
+
+  const water = parseRange(candidate.waterMinutes, "Water", 1, 180);
+  if (water.error) errors.waterMinutes = water.error;
+
+  const breakActive = parseRange(
+    candidate.breakActiveMinutes,
+    "Take-a-break",
+    1,
+    180,
+  );
+  if (breakActive.error) errors.breakActiveMinutes = breakActive.error;
+
+  const away = parseRange(candidate.awayMinutes, "Away threshold", 1, 180);
+  if (away.error) errors.awayMinutes = away.error;
+
+  if (Object.keys(errors).length > 0) {
+    return { errors, payload: null };
+  }
+
+  return {
+    errors: null,
+    payload: {
+      workMinutes: work.value!,
+      breakMinutes: rest.value!,
+      snoozeMinutes: snooze.value!,
+      randomEnabled: candidate.randomEnabled,
+      randomActiveStartMinutes: activeStart!,
+      randomActiveEndMinutes: activeEnd!,
+      randomIntervalMinMinutes: intervalMin.value!,
+      randomIntervalMaxMinutes: intervalMax.value!,
+      randomDailyCap: dailyCap.value!,
+      randomCooldownMinutes: cooldown.value!,
+      waterEnabled: candidate.waterEnabled,
+      waterMinutes: water.value!,
+      breakEnabled: candidate.breakEnabled,
+      breakActiveMinutes: breakActive.value!,
+      awayMinutes: away.value!,
+      startHidden: candidate.startHidden,
+    },
+  };
+}
+
+function visitDetail(visit: RecentVisit): string | null {
+  if (!visit.reason) {
+    return null;
+  }
+  if (
+    visit.outcome === "presented" &&
+    visit.reason === "The Character reached the Stage."
+  ) {
+    return null;
+  }
+  return visit.reason;
+}
+
+function formatVisitDay(date: Date) {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffDays = Math.round((startOfToday - startOfDate) / 86_400_000);
+  if (diffDays === 0) {
+    return "Today";
+  }
+  if (diffDays === 1) {
+    return "Yesterday";
+  }
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function formatVisitTime(atUtcMs: number) {
+  return new Date(atUtcMs).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function formatVisitFullTime(atUtcMs: number) {
   return new Date(atUtcMs).toLocaleString();
 }

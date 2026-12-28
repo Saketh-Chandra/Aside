@@ -1424,6 +1424,7 @@ pub fn run() {
             diag::export_diagnostic_log,
             diag::open_alpha_notes,
             visits::get_recent_visits,
+            visits::get_recent_visits_page,
             personal::list_personal_reminders,
             personal::add_personal_reminder,
             personal::update_personal_reminder,

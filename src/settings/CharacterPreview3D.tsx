@@ -11,10 +11,12 @@ const TARGET_MODEL_HEIGHT = 2.05;
 export function CharacterPreview3D({
   characterId,
   displayName,
+  frameless = false,
   className,
 }: {
   characterId: string;
   displayName: string;
+  frameless?: boolean;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -241,7 +243,10 @@ export function CharacterPreview3D({
       }}
       title={status === "ready" ? "Drag to rotate" : undefined}
       className={cn(
-        "aside-dither-glow group relative flex h-36 w-32 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius)] border border-border/70 bg-muted/40 select-none dark:bg-white/[0.045]",
+        "group relative flex h-36 w-32 shrink-0 items-center justify-center overflow-hidden select-none",
+        frameless
+          ? "bg-transparent"
+          : "aside-dither-glow rounded-[var(--radius)] border border-border/70 bg-muted/40 dark:bg-white/[0.045]",
         status === "ready" ? "cursor-grab active:cursor-grabbing" : "",
         className,
       )}
@@ -254,7 +259,7 @@ export function CharacterPreview3D({
         )}
         aria-label={`Live 3D preview of ${displayName}`}
       />
-      {status === "ready" ? (
+      {status === "ready" && !frameless ? (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute right-2 bottom-1.5 z-20 rounded-full bg-background/55 px-1.5 py-0.5 text-[0.625rem] leading-none font-medium text-muted-foreground/85 opacity-70 transition-opacity group-hover:opacity-0"
