@@ -33,7 +33,7 @@ export function StagePreview({
     <div
       aria-label="Live Stage preview"
       className={cn(
-        "aside-dither-glow relative flex min-h-[9.75rem] flex-col items-center justify-between gap-2.5 rounded-[var(--radius)] border border-border/60 bg-background/70 px-4 py-3",
+        "aside-dither-glow relative flex min-h-[9rem] flex-col items-center justify-between gap-2 rounded-[var(--radius)] border border-border/60 bg-background/70 px-4 py-2.5",
         className,
       )}
     >
@@ -68,9 +68,9 @@ export function StagePreview({
           source={characterSource ?? "builtin"}
           size="md"
           frameless
-          className="size-14 drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)]"
+          className="size-14 drop-shadow-[0_4px_8px_rgba(0,0,0,0.14)] dark:drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)]"
         />
-        <div className="-mt-1 h-1 w-10 rounded-full bg-foreground/12 blur-[1px]" />
+        <div className="-mt-1 h-1 w-10 rounded-full bg-foreground/8 blur-[1px] dark:bg-foreground/12" />
       </div>
     </div>
   );

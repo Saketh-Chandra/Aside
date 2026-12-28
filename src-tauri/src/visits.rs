@@ -94,11 +94,80 @@ fn record_at_labeled(
     }
 }
 
+pub const DEFAULT_PAGE_SIZE: usize = 20;
+const MAX_PAGE_SIZE: usize = 100;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisitCounts {
+    pub all: usize,
+    pub presented: usize,
+    pub missed: usize,
+    pub dropped: usize,
+    pub merged: usize,
+    pub silenced: usize,
+    pub replaced: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentVisitsPage {
+    pub items: Vec<RecentVisit>,
+    pub total: usize,
+    pub offset: usize,
+    pub limit: usize,
+    pub counts: VisitCounts,
+}
+
 pub fn list(data_dir: &Path) -> Vec<RecentVisit> {
     let mut file = load(data_dir);
     prune(&mut file, Utc::now().timestamp_millis());
     file.visits.sort_by(|left, right| right.at_utc_ms.cmp(&left.at_utc_ms));
     file.visits
+}
+
+pub fn list_page(
+    data_dir: &Path,
+    outcome: Option<VisitOutcome>,
+    offset: usize,
+    limit: usize,
+) -> RecentVisitsPage {
+    let all = list(data_dir);
+    let mut counts = VisitCounts {
+        all: all.len(),
+        ..VisitCounts::default()
+    };
+    for visit in &all {
+        match visit.outcome {
+            VisitOutcome::Presented => counts.presented += 1,
+            VisitOutcome::Missed => counts.missed += 1,
+            VisitOutcome::Dropped => counts.dropped += 1,
+            VisitOutcome::Merged => counts.merged += 1,
+            VisitOutcome::Silenced => counts.silenced += 1,
+            VisitOutcome::Replaced => counts.replaced += 1,
+        }
+    }
+
+    let limit = if limit == 0 {
+        DEFAULT_PAGE_SIZE
+    } else {
+        limit.min(MAX_PAGE_SIZE)
+    };
+
+    let filtered: Vec<RecentVisit> = match outcome {
+        Some(target) => all.into_iter().filter(|visit| visit.outcome == target).collect(),
+        None => all,
+    };
+    let total = filtered.len();
+    let items = filtered.into_iter().skip(offset).take(limit).collect();
+
+    RecentVisitsPage {
+        items,
+        total,
+        offset,
+        limit,
+        counts,
+    }
 }
 
 fn load(data_dir: &Path) -> RecentVisitsFile {
@@ -124,6 +193,17 @@ fn prune(file: &mut RecentVisitsFile, now_utc_ms: i64) {
 pub fn get_recent_visits(app: AppHandle) -> Vec<RecentVisit> {
     let runtime = app.state::<crate::Runtime>();
     list(&runtime.data_dir)
+}
+
+#[tauri::command]
+pub fn get_recent_visits_page(
+    app: AppHandle,
+    outcome: Option<VisitOutcome>,
+    offset: usize,
+    limit: usize,
+) -> RecentVisitsPage {
+    let runtime = app.state::<crate::Runtime>();
+    list_page(&runtime.data_dir, outcome, offset, limit)
 }
 
 #[cfg(test)]
@@ -229,5 +309,44 @@ mod tests {
         let file: RecentVisitsFile = persist::read_json(&recent_visits_path(&dir)).unwrap();
         assert_eq!(file.visits.len(), 1);
         assert_eq!(file.visits[0].trigger, "reminder.take_break");
+    }
+
+    #[test]
+    fn list_page_slices_filters_and_keeps_full_counts() {
+        let dir = unique_dir();
+        let now = Utc::now().timestamp_millis();
+        for index in 0..5 {
+            record_at_labeled(
+                &dir,
+                now - (index as i64) * 1_000,
+                "tray.test",
+                if index % 2 == 0 {
+                    VisitOutcome::Presented
+                } else {
+                    VisitOutcome::Missed
+                },
+                "reason",
+                None,
+            );
+        }
+
+        let first = list_page(&dir, None, 0, 2);
+        assert_eq!(first.total, 5);
+        assert_eq!(first.items.len(), 2);
+        assert_eq!(first.counts.all, 5);
+        assert_eq!(first.counts.presented, 3);
+        assert_eq!(first.counts.missed, 2);
+        assert_eq!(first.items[0].at_utc_ms, now);
+
+        let second = list_page(&dir, None, 4, 2);
+        assert_eq!(second.total, 5);
+        assert_eq!(second.items.len(), 1);
+        assert_eq!(second.items[0].at_utc_ms, now - 4_000);
+
+        let missed = list_page(&dir, Some(VisitOutcome::Missed), 0, 2);
+        assert_eq!(missed.total, 2);
+        assert_eq!(missed.items.len(), 2);
+        assert_eq!(missed.counts.all, 5);
+        assert!(missed.items.iter().all(|v| v.outcome == VisitOutcome::Missed));
     }
 }

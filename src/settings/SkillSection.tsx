@@ -52,7 +52,7 @@ export function SkillSection({
   return (
     <SettingsCard
       title="Agent skill"
-      description="Install the aside skill into a local AI harness so it can manage Characters, Reminders, and schedules."
+      description="Install the aside skill into a local AI harness so it can manage characters, reminders, and schedules."
     >
       {statuses.length > 0 ? (
         statuses.map((status) => (
@@ -60,6 +60,8 @@ export function SkillSection({
             key={status.harness}
             title={HARNESS_LABEL[status.harness]}
             description={status.path}
+            descriptionTitle={status.path}
+            descriptionClassName="truncate font-mono text-[0.6875rem] leading-4"
             control={
               <>
                 <Badge variant={status.installed ? "success" : "neutral"} dot>
@@ -68,11 +70,12 @@ export function SkillSection({
                 <Button
                   size="xs"
                   variant="outline"
-                  disabled={busyHarness !== null}
+                  className="min-w-[4.75rem]"
+                  disabled={busyHarness === status.harness}
                   onClick={() => void onInstall(status.harness)}
                 >
                   {busyHarness === status.harness
-                    ? "Installing"
+                    ? "Installing…"
                     : status.installed
                       ? "Update"
                       : "Install"}

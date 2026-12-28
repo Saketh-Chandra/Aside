@@ -202,8 +202,43 @@ const recentVisitSchema = z.object({
 
 export type RecentVisit = z.infer<typeof recentVisitSchema>;
 
+const visitCountsSchema = z.object({
+  all: z.number().int().nonnegative(),
+  presented: z.number().int().nonnegative(),
+  missed: z.number().int().nonnegative(),
+  dropped: z.number().int().nonnegative(),
+  merged: z.number().int().nonnegative(),
+  silenced: z.number().int().nonnegative(),
+  replaced: z.number().int().nonnegative(),
+});
+
+const recentVisitsPageSchema = z.object({
+  items: z.array(recentVisitSchema),
+  total: z.number().int().nonnegative(),
+  offset: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  counts: visitCountsSchema,
+});
+
+export type VisitCounts = z.infer<typeof visitCountsSchema>;
+export type RecentVisitsPage = z.infer<typeof recentVisitsPageSchema>;
+
 export async function loadRecentVisits(): Promise<RecentVisit[]> {
   return z.array(recentVisitSchema).parse(await invoke("get_recent_visits"));
+}
+
+export async function loadRecentVisitsPage(options: {
+  outcome?: RecentVisit["outcome"] | null;
+  offset: number;
+  limit: number;
+}): Promise<RecentVisitsPage> {
+  return recentVisitsPageSchema.parse(
+    await invoke("get_recent_visits_page", {
+      outcome: options.outcome ?? null,
+      offset: options.offset,
+      limit: options.limit,
+    }),
+  );
 }
 
 const personalRepeatSchema = z.object({
