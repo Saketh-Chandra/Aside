@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
@@ -31,6 +32,7 @@ import {
   SettingsRow,
 } from "@/components/ui/settings-primitives";
 import { cn } from "@/lib/utils";
+import asideLogo from "@/assets/aside-logo.png";
 import { useTheme, type ThemePreference } from "@/theme/theme";
 import {
   exportDiagnosticLog,
@@ -39,7 +41,7 @@ import {
   loadRecentVisitsPage,
   loadSettings,
   loadTimerSnapshot,
-  openAlphaNotes,
+  openReleaseNotes,
   openOnboarding,
   reportSettingsReady,
   saveSettings,
@@ -249,6 +251,19 @@ export function SettingsApp() {
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [autostart, setAutostart] = useState<AutostartStatus | null>(null);
   const [autostartBusy, setAutostartBusy] = useState(false);
+  const [appVersion, setAppVersion] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    void getVersion()
+      .then((version) => {
+        if (active) setAppVersion(version);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const formRef = useRef<FormState>(emptyForm);
   const debounceRef = useRef<number | null>(null);
@@ -512,7 +527,7 @@ export function SettingsApp() {
   async function onOpenNotes() {
     setError(null);
     try {
-      await openAlphaNotes();
+      await openReleaseNotes();
     } catch (notesError) {
       setError(messageOf(notesError));
     }
@@ -626,9 +641,13 @@ export function SettingsApp() {
             mac ? "pl-[78px] pr-3" : "px-4",
           )}
         >
-          <span
+          <img
+            src={asideLogo}
+            alt=""
             aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-brand shadow-[0_0_8px_var(--brand)]"
+            draggable={false}
+            data-tauri-drag-region
+            className="size-5 shrink-0 select-none"
           />
           <span
             data-tauri-drag-region
@@ -678,7 +697,7 @@ export function SettingsApp() {
         </div>
 
         <div className="flex items-center px-4 py-3 text-[0.6875rem] text-muted-foreground/75">
-          <span className="tabular-nums">v0.1.0</span>
+          <span className="tabular-nums">{appVersion ? `v${appVersion}` : ""}</span>
         </div>
       </nav>
 
@@ -789,8 +808,8 @@ export function SettingsApp() {
                       }
                     />
                     <SettingsRow
-                      title="Alpha notes"
-                      description="Read what is included in this build and what is still evolving."
+                      title="Release notes"
+                      description="Open the GitHub release notes for this version in your browser."
                       control={
                         <Button
                           size="xs"

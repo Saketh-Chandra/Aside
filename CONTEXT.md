@@ -1,6 +1,6 @@
 # Aside
 
-A desktop companion that lets a character make a brief Appearance during the workday, then leave. This glossary is the domain language for daily utility and the Appearance lifecycle.
+A desktop app where a 3D Character steps onto your screen to remind you to drink water, stand up, and walk away from your desk. Then it leaves. This glossary defines the domain language for daily utility and the Appearance lifecycle.
 
 ## Appearances
 

@@ -29,7 +29,7 @@ use std::{
 use appearance::{
     first_frame_message, frame_deadline_passed, missed_appearance_message, AppearanceSession,
     BudgetCheck, LeadAction, Stage, TerminalEffect, TerminalOutcome, CANCEL_WATCHDOG_MS,
-    DEV_CHARACTER_ID, FIRST_FRAME_BUDGET, SURFACE_LEAD, TEST_CHARACTER_ID,
+    FIRST_FRAME_BUDGET, SURFACE_LEAD, TEST_CHARACTER_ID,
 };
 use chrono::{DateTime, FixedOffset, Utc};
 use persist::{
@@ -526,7 +526,7 @@ pub(crate) fn set_debug_character(app: &AppHandle, character_id: &str) {
     if !cfg!(debug_assertions) {
         return;
     }
-    if character_id != TEST_CHARACTER_ID && character_id != DEV_CHARACTER_ID {
+    if character_id != TEST_CHARACTER_ID {
         return;
     }
     if let Err(error) = character::select_character_id(app, character_id) {
@@ -1422,7 +1422,7 @@ pub fn run() {
             catalog::update_line_catalog_sentence,
             catalog::remove_line_catalog_sentence,
             diag::export_diagnostic_log,
-            diag::open_alpha_notes,
+            diag::open_release_notes,
             visits::get_recent_visits,
             visits::get_recent_visits_page,
             personal::list_personal_reminders,

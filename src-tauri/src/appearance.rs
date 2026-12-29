@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 pub const TEST_CHARACTER_ID: &str = "fox";
-pub const DEV_CHARACTER_ID: &str = "spider-man";
 pub const CANCEL_WATCHDOG_MS: u64 = 2_000;
 pub const SURFACE_LEAD: Duration = Duration::from_secs(2);
 pub const FIRST_FRAME_BUDGET: Duration = Duration::from_secs(2);
@@ -610,9 +609,9 @@ mod tests {
     fn start_uses_the_selected_character_id() {
         let mut session = ready_session();
         let start = session
-            .try_start("tray.test", Stage::Right, DEV_CHARACTER_ID)
-            .expect("start with development character");
-        assert_eq!(start.character_id, DEV_CHARACTER_ID);
+            .try_start("tray.test", Stage::Right, "custom-bot")
+            .expect("start with custom character");
+        assert_eq!(start.character_id, "custom-bot");
     }
 
     #[test]

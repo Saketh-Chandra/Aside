@@ -1,54 +1,45 @@
-# Agent Docs
+# Architecture docs
 
 Start with:
 
-1.  `../handoff/2026-10-21_08-57_phase-3-exit-gate.md` --- current
-    boundary: Phase 3 exit gate. Debug control CLI is in. O-001 is accepted in ADR 0019 and is built.
-2.  `../adr/0025-personal-reminders.md` --- accepted and
-    built. Personal reminders with the person's text, a local time, and
-    Recent visits named by that text. Manifest Format 4 stays unchanged.
-3.  `../adr/0024-schedules-and-reminders.md` --- accepted and
-    built. Water and take-a-break Reminders, Away, Visit outcomes, and
-    Recent visits. Format 4 adds Dialogue keys for those two Triggers.
-    Format 1, 2, and 3 stay valid.
-4.  `../adr/0020-visit-waits-for-whole-plays.md` --- accepted and
-    built. A visit waits for whole Plays. Format 3 records the counts.
-    Format 1 and 2 stay valid.
-5.  `../adr/0018-settings-authored-package-and-line-catalog.md` ---
-    accepted and built. Format 1 stays valid. Dialogue lists are format 2.
-6.  `../adr/0017-capability-selects-scene-variant.md` --- Aside selects a
-    published Scene variant. Format 1 replaces Format 0.
-7.  `../CHARACTER_PACKAGE_FORMAT_1.md` --- current Import contract.
-    Format 4 is `../CHARACTER_PACKAGE_FORMAT_4.md`.
-8.  `../adr/0016-scout-built-in-character.md` --- Built-in Character identity.
-    Silhouette: `../research/scout-reference.jpg`.
-9.  `../../CONTEXT.md` and `../ASIDE_NAMING_SYSTEM.md` --- canonical domain
-    and product language.
-10. `ARCHITECTURE_DECISIONS.md` --- accepted decisions and open
-    questions.
-11. `../adr/` --- standalone ADRs when a decision is hard to reverse.
-12. `PROJECT_CONTEXT.md` and `CODING_AGENT_HANDOFF.md` --- original product
-    context and early implementation history.
+1. [../adr/0022-first-run-onboarding.md](../adr/0022-first-run-onboarding.md), accepted and built. Standalone 5-step skippable onboarding window, `settings.json` schema v5, `--no-onboarding` headless CLI flag, and automatic-visit gating.
+2. [../adr/0025-personal-reminders.md](../adr/0025-personal-reminders.md), accepted and built. Personal reminders with the person's text, local date and time, and Recent visits named by that text. Manifest Format 4 stays unchanged.
+3. [../adr/0024-schedules-and-reminders.md](../adr/0024-schedules-and-reminders.md), accepted and built. Water and take-a-break Reminders, Away, Visit outcomes, and Recent visits. Format 4 adds Dialogue keys for those two Triggers. Formats 1 to 3 stay valid.
+4. [../adr/0023-public-aside-command.md](../adr/0023-public-aside-command.md), accepted and built. Public `aside` CLI and agent skill for local control, Package checking, and authoring.
+5. [../adr/0020-visit-waits-for-whole-plays.md](../adr/0020-visit-waits-for-whole-plays.md), accepted and built. Visits wait for whole Plays. Format 3 records Play counts. Formats 1 and 2 stay valid.
+6. [../adr/0019-release-appearance-surface-at-idle.md](../adr/0019-release-appearance-surface-at-idle.md), accepted and built. Aside destroys the Appearance overlay window when Idle.
+7. [../adr/0018-settings-authored-package-and-line-catalog.md](../adr/0018-settings-authored-package-and-line-catalog.md), accepted and built. Authoring a Package from a GLB in Settings and fallback Line catalog sentences. Format 2 adds Dialogue sentence lists.
+8. [../adr/0017-capability-selects-scene-variant.md](../adr/0017-capability-selects-scene-variant.md). Aside selects a published Scene variant. Format 1 replaces Format 0.
+9. [../adr/0016-scout-built-in-character.md](../adr/0016-scout-built-in-character.md). Built-in Character identity (Scout). Silhouette brief in [../research/scout-reference.jpg](../research/scout-reference.jpg).
+10. [../DESIGN_LANGUAGE.md](../DESIGN_LANGUAGE.md). Frameless or overlay window chrome, OKLCH tokens, dithering/glass accents, and accessibility overrides.
+11. [../../CONTEXT.md](../../CONTEXT.md), [../ASIDE_BRAND_CONTEXT.md](../ASIDE_BRAND_CONTEXT.md), and [../ASIDE_NAMING_SYSTEM.md](../ASIDE_NAMING_SYSTEM.md). Domain glossary, brand philosophy, and product/code naming.
+12. [../CHARACTER_PACKAGE_FORMAT_1.md](../CHARACTER_PACKAGE_FORMAT_1.md) through [FORMAT_4](../CHARACTER_PACKAGE_FORMAT_4.md). Authoring and Import validation contracts.
 
-Format 1, Import, Scout, and macOS parity are closed. ADR-0018 is built:
-Settings can author a Package from a GLB, and the Line catalog speaks when
-Dialogue for the Trigger is empty. Format 1 stays valid. Dialogue lists are
-format 2. The debug control CLI is in. O-001 is accepted in
-[ADR 0019](../adr/0019-release-appearance-surface-at-idle.md) and is built.
-[ADR 0020](../adr/0020-visit-waits-for-whole-plays.md) is accepted and
-built: a visit waits for whole Plays. Format 3 records the counts. Format 1
-and format 2 stay valid and mean one entrance Play, one talk Play, and no
-idle hold. Alpha notes and the diagnostic log
-are in. The user installs the clean machines last. The Mac artifact is
-built on a Mac.
-The public `aside` command is accepted in
-[ADR 0023](../adr/0023-public-aside-command.md) and is built. Local
-programs and AI harnesses use it to set up Aside and ask for a visit. It
-also checks Packages, replacing the planned `aside-character` validator.
-[ADR 0024](../adr/0024-schedules-and-reminders.md) is accepted and built:
-water and take-a-break Reminders, Away, Visit outcomes, and Recent visits.
-Format 4 adds Dialogue keys for those two Triggers. Format 1, 2, and 3 stay
-valid.
-[ADR 0025](../adr/0025-personal-reminders.md) is accepted and built:
-Personal reminders with the person's text, a local time, and Recent visits
-named by that text. Manifest Format 4 stays unchanged.
+## Conceptual runtime chain
+
+From [../ASIDE_NAMING_SYSTEM.md](../ASIDE_NAMING_SYSTEM.md):
+
+```text
+Trigger (cue)
+   ↓
+Capability (Aside selects the requirement)
+   ↓
+Scene variant (Aside selects one the Package listed)
+   ↓
+Appearance (entrance → moments → exit)
+   ↓
+Character (from Package)
+   ↓
+Moment(s)
+```
+
+## Deferred
+
+- [../adr/0021-scene-studio.md](../adr/0021-scene-studio.md), Scene Studio (future work).
+- Windows code signing, Microsoft Store (MSIX) packaging, and `winget` distribution.
+- Dedicated app logo and icon set replacing the default Tauri 2 icons.
+
+## Early planning docs
+
+- [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md), [CODING_AGENT_HANDOFF.md](CODING_AGENT_HANDOFF.md), and [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) preserve early implementation history. Prefer [CONTEXT.md](../../CONTEXT.md) and [../adr/](../adr/) for current behavior.
+- [tauri-2-monitor-work-area.md](tauri-2-monitor-work-area.md) and [tauri-2-tray-events-lifecycle.md](tauri-2-tray-events-lifecycle.md) record Tauri 2 platform notes.

@@ -18,6 +18,7 @@ import {
   SettingsRow,
 } from "@/components/ui/settings-primitives";
 import { cn } from "@/lib/utils";
+import asideLogo from "@/assets/aside-logo.png";
 import {
   completeOnboarding,
   loadAutostartStatus,
@@ -389,6 +390,16 @@ export function OnboardingApp() {
       <WindowTitlebar
         section="Aside"
         title="Getting started"
+        leading={
+          <img
+            src={asideLogo}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            data-tauri-drag-region
+            className="size-5 shrink-0 select-none"
+          />
+        }
         showMaximize={false}
         onClose={() => void onFinish(false)}
       />

@@ -11,6 +11,11 @@ use tauri_plugin_opener::OpenerExt;
 const LOG_FILE: &str = "diagnostic-log.txt";
 const MAX_BYTES: u64 = 200_000;
 const KEEP_BYTES: usize = 64_000;
+const RELEASES_BASE_URL: &str = "https://github.com/Saketh-Chandra/Aside/releases/tag";
+
+pub fn release_notes_url(version: &str) -> String {
+    format!("{RELEASES_BASE_URL}/v{version}")
+}
 
 pub fn log_path(data_dir: &Path) -> PathBuf {
     data_dir.join(LOG_FILE)
@@ -20,18 +25,6 @@ pub fn append(data_dir: &Path, message: &str) {
     if let Err(error) = append_line(&log_path(data_dir), message) {
         eprintln!("failed to write the diagnostic log: {error}");
     }
-}
-
-pub fn alpha_notes_path(app: &AppHandle) -> PathBuf {
-    if let Ok(path) = app
-        .path()
-        .resolve("ALPHA.md", tauri::path::BaseDirectory::Resource)
-    {
-        if path.exists() {
-            return path;
-        }
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../Docs/ALPHA.md")
 }
 
 #[tauri::command]
@@ -47,13 +40,10 @@ pub fn export_diagnostic_log(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn open_alpha_notes(app: AppHandle) -> Result<(), String> {
-    let path = alpha_notes_path(&app);
-    if !path.exists() {
-        return Err("The alpha notes are missing.".into());
-    }
+pub fn open_release_notes(app: AppHandle) -> Result<(), String> {
+    let url = release_notes_url(env!("CARGO_PKG_VERSION"));
     app.opener()
-        .open_path(path.to_string_lossy().as_ref(), None::<&str>)
+        .open_url(&url, None::<&str>)
         .map_err(|error| error.to_string())
 }
 
@@ -107,6 +97,14 @@ mod tests {
         assert!(text.contains("Aside started. Still one line."));
         assert_eq!(text.lines().count(), 1);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn release_notes_url_matches_tagged_github_release() {
+        assert_eq!(
+            release_notes_url("1.0.0-beta.1"),
+            "https://github.com/Saketh-Chandra/Aside/releases/tag/v1.0.0-beta.1"
+        );
     }
 
     #[test]

@@ -7,16 +7,6 @@ import tailwindcss from "@tailwindcss/vite"
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
-const spiderManSource = path.resolve(
-  __dirname,
-  "Docs/asserts/spider-man_brand_new_day_mff.glb",
-);
-const spiderManDestDir = path.resolve(
-  __dirname,
-  "public/characters/spider-man",
-);
-const spiderManDest = path.join(spiderManDestDir, "character.glb");
-
 function includeDevelopmentPackages() {
   return (
     process.env.TAURI_ENV_DEBUG === "true" ||
@@ -27,23 +17,24 @@ function includeDevelopmentPackages() {
 function asidePackages() {
   return {
     name: "aside-packages",
-    buildStart() {
-      if (!includeDevelopmentPackages() || !fs.existsSync(spiderManSource)) {
-        return;
-      }
-
-      fs.mkdirSync(spiderManDestDir, { recursive: true });
-      fs.copyFileSync(spiderManSource, spiderManDest);
-    },
     closeBundle() {
       if (includeDevelopmentPackages()) {
         return;
       }
 
-      fs.rmSync(path.resolve(__dirname, "dist/characters/spider-man"), {
-        recursive: true,
-        force: true,
-      });
+      const charsDir = path.resolve(__dirname, "dist/characters");
+      if (!fs.existsSync(charsDir)) {
+        return;
+      }
+
+      for (const entry of fs.readdirSync(charsDir)) {
+        if (entry !== "scout") {
+          fs.rmSync(path.join(charsDir, entry), {
+            recursive: true,
+            force: true,
+          });
+        }
+      }
     },
   };
 }

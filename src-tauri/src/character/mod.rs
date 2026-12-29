@@ -22,7 +22,7 @@ use crate::{
     Runtime,
 };
 
-pub use state::{load_state, CharacterState, FOX_ID, SCOUT_ID, SPIDER_MAN_ID};
+pub use state::{load_state, CharacterState, FOX_ID, SCOUT_ID};
 pub use validate::{
     Diagnostic, Dialogue, Manifest, Presentation, ValidationContext, CODE_RELOAD_DOWNGRADE,
     CODE_RELOAD_SAME_VERSION,
@@ -34,14 +34,11 @@ use install::{
 use validate::{validate_package, CODE_IO_ERROR};
 
 const SCOUT_DISPLAY_NAME: &str = "Scout";
-const SCOUT_VERSION: &str = "0.1.0";
+const SCOUT_VERSION: &str = "0.2.0";
 const SCOUT_MODEL: &str = "character.glb";
 const FOX_DISPLAY_NAME: &str = "Fox";
 const FOX_VERSION: &str = "0.1.0";
 const FOX_MODEL: &str = "Fox.glb";
-const SPIDER_DISPLAY_NAME: &str = "Spider-Man";
-const SPIDER_VERSION: &str = "0.1.0";
-const SPIDER_MODEL: &str = "character.glb";
 const INVENTORY_EVENT: &str = "characters://inventory";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,11 +129,7 @@ pub enum PendingPackageOp {
 }
 
 pub fn reserved_ids() -> HashSet<String> {
-    HashSet::from([
-        SCOUT_ID.to_string(),
-        FOX_ID.to_string(),
-        SPIDER_MAN_ID.to_string(),
-    ])
+    HashSet::from([SCOUT_ID.to_string(), FOX_ID.to_string()])
 }
 
 pub fn prepare_characters_dir(data_dir: &Path) -> PathBuf {
@@ -156,7 +149,6 @@ pub fn scan_inventory(
     let mut characters = vec![scout_record(state)];
     if debug {
         characters.push(fox_record(state));
-        characters.push(spider_record(state));
     }
 
     if let Ok(entries) = fs::read_dir(&root) {
@@ -873,7 +865,6 @@ fn import_context(inventory: &CharacterInventory) -> ValidationContext {
     let mut occupied_labels = HashMap::new();
     occupied_labels.insert(SCOUT_ID.to_string(), "Scout (built-in)".into());
     occupied_labels.insert(FOX_ID.to_string(), "Fox (development)".into());
-    occupied_labels.insert(SPIDER_MAN_ID.to_string(), "Spider-Man (development)".into());
     for character in &inventory.characters {
         occupied_ids.insert(character.id.clone());
         let availability = if character.available {
@@ -1017,43 +1008,6 @@ fn fox_record(state: &CharacterState) -> CharacterRecord {
             take_break: None,
         }),
         presentation: Some(Presentation::default()),
-        plays: None,
-        diagnostics: Vec::new(),
-    }
-}
-
-fn spider_record(state: &CharacterState) -> CharacterRecord {
-    CharacterRecord {
-        id: SPIDER_MAN_ID.into(),
-        display_name: SPIDER_DISPLAY_NAME.into(),
-        version: Some(SPIDER_VERSION.into()),
-        author: None,
-        description: None,
-        source: CharacterSource::Development,
-        enabled: true,
-        selected: state.selected_id == SPIDER_MAN_ID,
-        available: true,
-        installed_path: None,
-        model_path: None,
-        model: Some(SPIDER_MODEL.into()),
-        visit: Some(vec![validate::VisitVariant::WalkOn]),
-        animations: Some(validate::Animations {
-            idle: "Armature|hero_spiderman01_S12@idle".into(),
-            walk: Some("Armature|hero_spiderman01_S12@walk".into()),
-            talk: "Armature|hero_spiderman01_S12@dialog_speak".into(),
-        }),
-        format: Some(1),
-        dialogue: Some(Dialogue {
-            test_appearance: Some("Checking the edge.".into()),
-            work_complete: None,
-            break_complete: None,
-            aside: None,
-            water: None,
-            take_break: None,
-        }),
-        presentation: Some(Presentation {
-            rotate_z_deg: Some(180.0),
-        }),
         plays: None,
         diagnostics: Vec::new(),
     }
@@ -1227,7 +1181,7 @@ mod tests {
         assert!(!inventory
             .characters
             .iter()
-            .any(|character| character.id == FOX_ID || character.id == SPIDER_MAN_ID));
+            .any(|character| character.id == FOX_ID));
     }
 
     #[test]

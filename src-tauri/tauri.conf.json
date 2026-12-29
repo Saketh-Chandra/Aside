@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "aside",
-  "version": "0.1.0",
+  "version": "1.0.0-beta.1",
   "identifier": "com.saketh-chandra.aside",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -35,7 +35,6 @@
       "../Docs/CHARACTER_PACKAGE_FORMAT_2.md": "CHARACTER_PACKAGE_FORMAT_2.md",
       "../Docs/CHARACTER_PACKAGE_FORMAT_3.md": "CHARACTER_PACKAGE_FORMAT_3.md",
       "../Docs/CHARACTER_PACKAGE_FORMAT_4.md": "CHARACTER_PACKAGE_FORMAT_4.md",
-      "../Docs/ALPHA.md": "ALPHA.md",
       "../LICENSE": "LICENSE",
       "windows/bin/aside.cmd": "bin/aside.cmd",
       "windows/bin/aside": "bin/aside",

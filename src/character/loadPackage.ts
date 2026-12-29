@@ -9,7 +9,6 @@ export const PACKAGE_LOAD_TIMEOUT_MS = 20_000;
 
 export const BUILTIN_PACKAGE_ID = "scout";
 export const FOX_PACKAGE_ID = "fox";
-export const DEVELOPMENT_PACKAGE_ID = "spider-man";
 
 export function abortSignalForLoad(signal?: AbortSignal): AbortSignal {
   const timeout = AbortSignal.timeout(PACKAGE_LOAD_TIMEOUT_MS);
@@ -34,10 +33,7 @@ export function isLoadablePackage(packageId: string): boolean {
     return true;
   }
 
-  return (
-    (packageId === FOX_PACKAGE_ID || packageId === DEVELOPMENT_PACKAGE_ID) &&
-    developmentPackagesEnabled()
-  );
+  return packageId === FOX_PACKAGE_ID && developmentPackagesEnabled();
 }
 
 export function manifestFromResolved(

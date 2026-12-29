@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to Aside live in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+- Planned: dedicated app logo and icon set replacing the default Tauri icons.
+- Planned: Windows code signing, Microsoft Store (MSIX) evaluation, and `winget` distribution.
+- Planned: custom animations and optional bundling evaluation for Fox (CC BY 4.0).
+
+## [1.0.0-beta.1], unreleased open-source beta
+
+First public open-source beta, shipped as unsigned Windows NSIS and macOS builds on GitHub Releases.
+
+### Added
+- **First-run onboarding.** Standalone 5-step skippable window introducing Scout, defaults, `aside` skill setup, and startup preferences. Automatic visits wait until onboarding finishes or gets skipped. See [ADR 0022](Docs/adr/0022-first-run-onboarding.md).
+- **Public `aside` CLI and agent skill.** Local control for visits, Pomodoro, Characters, validation (`aside check`), authoring (`aside author`), settings, Line catalog, Personal reminders, Recent visits, diagnostic logs, and skill install for Cursor, Claude Code, and Codex with text and `--json` outputs. See [ADR 0023](Docs/adr/0023-public-aside-command.md).
+- **Schedules and Personal reminders.** Water and take-a-break Reminders, Away detection, Personal reminders with exact user text, Visit outcomes, and seven-day paginated Recent visits. See [ADR 0024](Docs/adr/0024-schedules-and-reminders.md) and [ADR 0025](Docs/adr/0025-personal-reminders.md).
+- **Character Packages (Formats 1 to 4).** Import, Reload, Disable, Remove, select, and in-app authoring from a GLB with validation diagnostics and clip fallback rules.
+- **Line catalog.** Aside-owned fallback sentences with add, edit, and remove in Settings.
+- **Settings shell and design language.** Frameless or overlay titlebar, 7 Settings tabs, live miniature Stage preview, 3D Character previews, `System`, `Light`, and `Dark` themes, and accessibility media overrides.
+- **GitHub CI/CD.** Checks (`bun run check`, `bun test`, `bun run build`, `cargo test`) and a draft GitHub pre-release workflow for tagged builds.
+
+### Changed
+- **Release notes link.** Settings, General, Advanced & diagnostics, Release notes now opens the tagged GitHub Release in the browser instead of a bundled raw `.md` file.
+- **Version.** Bumped from `0.1.0` to `1.0.0-beta.1` (SemVer tag `v1.0.0-beta.1`).
+- **Repository hygiene.** Removed template SVGs and trademark-sensitive development fixture references, excluded Fox from production builds, untracked local `Docs/handoff/` session notes, and added `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `.github/` templates.
+
+### Manual QA checklist (from alpha notes)
+1. Launch Aside on a fresh profile and step through or skip onboarding. From the tray, choose Make an appearance. Scout visits, and Send them on their way dismisses it.
+2. In Settings, import a folder that is not a valid Character Package. Aside explains the problem and the tray stays responsive.
+3. Import a valid Character Package folder such as `src-tauri/tests/fixtures/pebble`. That Character becomes selected.
+4. Set Work to 1 minute, save, and start Work. When the minute ends, a visit plays for that finished interval.
+5. Leave random appearances on. Outside Work, a random visit can arrive; sending it away leaves Aside quiet.
+6. Export the diagnostic log and confirm it records that Aside started.

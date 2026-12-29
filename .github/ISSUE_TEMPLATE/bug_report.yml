@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a problem with Aside (Appearance, onboarding, Settings, tray, or CLI).
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the moment clearly using Aside terms where helpful (Appearance, Character, Package, Reminder, Snooze).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Launch Aside...
+        2. Trigger Make an appearance from the tray (or run `aside appearance`)...
+        3. See error...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Aside version
+      placeholder: v1.0.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic log / CLI output (optional)
+      description: Export via Settings → General → Advanced & diagnostics → Export log, or paste `aside ... --json` output. Review before posting.
+      render: text

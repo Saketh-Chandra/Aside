@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <defs>
+    <clipPath id="aside-tray-frame">
+      <rect x="3.3" y="3.3" width="17.4" height="17.4" rx="4.1" />
+    </clipPath>
+    <mask id="aside-tray-eyes">
+      <rect width="24" height="24" fill="white" />
+      <path d="M8.6 15.8 Q10.0 13.0 11.4 15.8" stroke="black" stroke-width="1.9" stroke-linecap="round" fill="none" />
+      <path d="M13.4 15.8 Q14.8 13.0 16.2 15.8" stroke="black" stroke-width="1.9" stroke-linecap="round" fill="none" />
+    </mask>
+  </defs>
+  <rect x="2.6" y="2.6" width="18.8" height="18.8" rx="4.9" stroke="currentColor" stroke-width="1.9" />
+  <g clip-path="url(#aside-tray-frame)">
+    <g transform="translate(15.2 16.4) rotate(-13) translate(-12.2 -14.2)">
+      <line x1="15.8" y1="9.8" x2="16.9" y2="6.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      <circle cx="17.3" cy="5.7" r="1.9" fill="currentColor" />
+      <rect x="5.2" y="9.5" width="14.6" height="11.0" rx="3.4" fill="currentColor" mask="url(#aside-tray-eyes)" />
+    </g>
+  </g>
+</svg>

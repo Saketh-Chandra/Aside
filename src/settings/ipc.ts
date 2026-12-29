@@ -346,8 +346,8 @@ export function exportDiagnosticLog(): Promise<string> {
   return invoke("export_diagnostic_log");
 }
 
-export function openAlphaNotes() {
-  return invoke("open_alpha_notes");
+export function openReleaseNotes() {
+  return invoke("open_release_notes");
 }
 
 const autostartStatusSchema = z.object({

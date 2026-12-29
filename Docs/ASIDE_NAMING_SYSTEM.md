@@ -11,7 +11,7 @@ notification system.
 
 **Aside**:
 The product, and the feeling of one brief character visit.
-_Avoid_: app, overlay app, companion daemon
+_Avoid_: companion, companion daemon, side pet, desktop pet, overlay app
 
 **Appearance**:
 One complete visible visit: entrance, moments, exit.

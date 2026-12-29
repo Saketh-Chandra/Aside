@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -19,11 +19,13 @@ export function isMacPlatform(): boolean {
 export function WindowTitlebar({
   title,
   section = "Settings",
+  leading,
   showMaximize = true,
   onClose: customOnClose,
 }: {
   title: string;
   section?: string;
+  leading?: ReactNode;
   showMaximize?: boolean;
   onClose?: () => void;
 }) {
@@ -120,6 +122,7 @@ export function WindowTitlebar({
           mac && "pl-[var(--window-controls-left)]",
         )}
       >
+        {leading}
         <span
           data-tauri-drag-region
           className="font-medium text-muted-foreground"

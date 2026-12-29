@@ -7,7 +7,6 @@ use super::validate::is_package_id;
 pub const CHARACTER_STATE_SCHEMA_VERSION: u32 = 1;
 pub const SCOUT_ID: &str = "scout";
 pub const FOX_ID: &str = "fox";
-pub const SPIDER_MAN_ID: &str = "spider-man";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

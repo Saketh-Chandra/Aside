@@ -1,135 +1,48 @@
-# Aside
+# Aside Documentation
 
-**A lightweight desktop companion where characters briefly step into
-your workday.**
+Documentation index for Aside (`v1.0.0-beta.1`), a Tauri 2, Rust, and Three.js desktop app where a 3D character steps onto your screen to remind you to drink water, stand up, and walk away from your desk. Then it leaves.
 
-Aside is a macOS + Windows desktop application built around short,
-cinematic character appearances.
+Start at the root [README.md](../README.md) for product overview, install notes, agent skill setup, and build instructions.
 
-A Pomodoro finishes. A meeting is approaching. Something random happens.
+## Canonical references
 
-A character appears over the desktop, enters the scene, says or does
-something, and leaves.
+| Document | Purpose |
+| --- | --- |
+| [../CONTEXT.md](../CONTEXT.md) | Canonical domain glossary (product and lifecycle vocabulary) |
+| [ASIDE_BRAND_CONTEXT.md](ASIDE_BRAND_CONTEXT.md) | Meaning and philosophy behind the name **Aside** |
+| [ASIDE_NAMING_SYSTEM.md](ASIDE_NAMING_SYSTEM.md) | Product and code naming conventions |
+| [DESIGN_LANGUAGE.md](DESIGN_LANGUAGE.md) | Visual tokens, window chrome, dithering/glass, and accessibility rules |
+| [../THIRD_PARTY_ASSETS.md](../THIRD_PARTY_ASSETS.md) | Source, license, and attribution ledger for bundled and dev-only assets |
+| [media/README.md](media/README.md) | Screenshot and demo GIF shot list for the root README |
 
-## Concept
+## Character Package contracts
 
-``` text
-working
-   │
-   │
-   ▼
-┌───────────────────┐
-│      Aside        │
-│                   │
-│       3D          │
-│     character     │
-│                   │
-│   "Take a break." │
-└───────────────────┘
-   │
-   ▼
-working continues
-```
+| Format | Document | Status |
+| --- | --- | --- |
+| Format 4 | [CHARACTER_PACKAGE_FORMAT_4.md](CHARACTER_PACKAGE_FORMAT_4.md) | Current (adds `water` and `takeBreak` Dialogue keys) |
+| Format 3 | [CHARACTER_PACKAGE_FORMAT_3.md](CHARACTER_PACKAGE_FORMAT_3.md) | Supported (whole-Play counts) |
+| Format 2 | [CHARACTER_PACKAGE_FORMAT_2.md](CHARACTER_PACKAGE_FORMAT_2.md) | Supported (Dialogue sentence lists) |
+| Format 1 | [CHARACTER_PACKAGE_FORMAT_1.md](CHARACTER_PACKAGE_FORMAT_1.md) | Supported (baseline Import contract) |
+| Format 0 | [CHARACTER_PACKAGE_FORMAT_0.md](CHARACTER_PACKAGE_FORMAT_0.md) | Superseded (rejected by validator) |
 
-## Stack
+## Architecture & decisions
 
--   Tauri 2 + Rust --- native desktop/runtime
--   Three.js --- 3D renderer
--   TypeScript --- frontend/scene logic
--   GLB/GLTF --- character assets
--   Bun --- development/tooling
--   macOS + Windows
+- [architecture/README.md](architecture/README.md), current architecture summary and ADR reading order
+- [adr/](adr/), Architecture Decision Records (`0008` through `0025`)
+  - [0016: Scout Built-in Character](adr/0016-scout-built-in-character.md)
+  - [0017: Capability selects Scene variant](adr/0017-capability-selects-scene-variant.md)
+  - [0018: Settings-authored Package & Line catalog](adr/0018-settings-authored-package-and-line-catalog.md)
+  - [0019: Release Appearance surface at Idle](adr/0019-release-appearance-surface-at-idle.md)
+  - [0020: Visit waits for whole Plays](adr/0020-visit-waits-for-whole-plays.md)
+  - [0021: Scene Studio](adr/0021-scene-studio.md) (deferred)
+  - [0022: First-run onboarding](adr/0022-first-run-onboarding.md)
+  - [0023: Public `aside` command](adr/0023-public-aside-command.md)
+  - [0024: Schedules and Reminders](adr/0024-schedules-and-reminders.md)
+  - [0025: Personal reminders](adr/0025-personal-reminders.md)
+- [research/](research/), performance measurements and character reference briefs
 
-## Architecture
+## Historical documents
 
-``` text
-Event Source
-    ↓
-Event Bus
-    ↓
-Scene Selector
-    ↓
-Scene Runner
-    ↓
-Character Controller
-    ↓
-Three.js
-    ↓
-GLB Character
-    ↓
-Transparent Native Overlay
-    ↓
-Desktop
-```
+`architecture/PROJECT_CONTEXT.md`, `architecture/CODING_AGENT_HANDOFF.md`, and `architecture/ARCHITECTURE_DECISIONS.md` capture early pre-ADR planning context. When they differ from [CONTEXT.md](../CONTEXT.md) or [adr/](adr/), the glossary and accepted ADRs win.
 
-## First milestone
-
-Build one reliable vertical slice:
-
-``` text
-tray/background
-    ↓
-test trigger
-    ↓
-transparent overlay
-    ↓
-Three.js
-    ↓
-load test GLB
-    ↓
-enter
-    ↓
-animate
-    ↓
-short dialogue
-    ↓
-exit
-    ↓
-hide
-    ↓
-stop rendering
-```
-
-Only after this works reliably should the project expand into Pomodoro,
-Calendar, and other integrations.
-
-## Documentation
-
--   `PROJECT_CONTEXT.md` --- full product and technical context
--   `CODING_AGENT_HANDOFF.md` --- implementation instructions for coding
-    agents
--   `ARCHITECTURE_DECISIONS.md` --- architecture decisions
--   `ASIDE_BRAND_CONTEXT.md` --- meaning and philosophy behind the name
--   `ASIDE_NAMING_SYSTEM.md` --- product and code vocabulary
--   `CHARACTER_PACKAGE_FORMAT_1.md` --- version-matched Character Package
-    authoring, validation, Import, and management contract
--   `CHARACTER_PACKAGE_FORMAT_0.md` --- superseded Format `0` contract
--   `THIRD_PARTY_ASSETS.md` --- licenses and attribution for bundled
-    assets
-
-## Name
-
-**Aside**
-
-The name comes from the storytelling/theatre concept of an "aside": a
-brief moment where a character steps outside the main action to address
-the audience directly.
-
-That is exactly the product interaction we want:
-
-> You are doing your thing.\
-> A character briefly steps into the scene.\
-> Something happens.\
-> They leave.\
-> You continue.
-
-
-## Assets
-
-Development-only Spider-Man models (do not ship):
-
--   `Docs/asserts/` --- development models folder
--   `Docs/asserts/License` --- CC BY 4.0 attribution
--   `Docs/asserts/spider-man_brand_new_day.glb` --- 4k resolution
--   `Docs/asserts/spider-man_brand_new_day_1k.glb` --- 1k resolution
--   `Docs/asserts/spider-man_brand_new_day_mff.glb` --- MFF resolution (multiple animations; the development Package model)
+Internal session handoff notes (`Docs/handoff/`) are gitignored and kept locally only.

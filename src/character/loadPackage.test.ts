@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   BUILTIN_PACKAGE_ID,
-  DEVELOPMENT_PACKAGE_ID,
+  FOX_PACKAGE_ID,
   isLoadablePackage,
   manifestFromPreview,
   manifestFromResolved,
@@ -16,12 +16,11 @@ describe("loadable packages", () => {
     expect(isLoadablePackage("unknown")).toBe(false);
   });
 
-  test("Fox and Spider-Man are only loadable when development Packages are enabled", () => {
+  test("Fox is only loadable when development Packages are enabled", () => {
     const debug =
       import.meta.env.DEV === true ||
       import.meta.env.TAURI_ENV_DEBUG === "true";
-    expect(isLoadablePackage("fox")).toBe(debug);
-    expect(isLoadablePackage(DEVELOPMENT_PACKAGE_ID)).toBe(debug);
+    expect(isLoadablePackage(FOX_PACKAGE_ID)).toBe(debug);
   });
 
   test("a preview manifest uses the form Clips and the model url", () => {

@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest an improvement to Aside, the CLI, or Character Packages.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem or moment does this address?
+      description: Describe the workday moment or friction you want Aside to improve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed idea
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Appearances & Stage
+        - Pomodoro & Schedules / Reminders
+        - Characters / Manifest Format
+        - Settings / Onboarding / UI
+        - Public `aside` CLI & harness skill
+        - Packaging / Installers
+        - Docs / Other
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context or alternatives considered

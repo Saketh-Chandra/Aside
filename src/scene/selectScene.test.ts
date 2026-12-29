@@ -10,9 +10,18 @@ const scout = packageFromData(
   await Bun.file("public/characters/scout/manifest.json").json(),
   "scout",
 );
-const spider = packageFromData(
-  await Bun.file("public/characters/spider-man/manifest.json").json(),
-  "spider-man",
+const customBot = packageFromData(
+  {
+    format: 1,
+    id: "custom-bot",
+    displayName: "Custom Bot",
+    version: "0.1.0",
+    model: "character.glb",
+    visit: ["walk-on"],
+    animations: { idle: "Idle", walk: "Walk", talk: "Talk" },
+    dialogue: { testAppearance: "Checking the edge." },
+  },
+  "custom-bot",
 );
 
 describe("sceneFor", () => {
@@ -33,9 +42,9 @@ describe("sceneFor", () => {
       ),
     ).toBe(true);
 
-    const spiderScene = sceneFor("tray.test", spider, "right");
+    const customScene = sceneFor("tray.test", customBot, "right");
     expect(
-      spiderScene.some(
+      customScene.some(
         (action) =>
           action.type === "speak" && action.text === "Checking the edge.",
       ),
@@ -53,7 +62,7 @@ describe("sceneFor", () => {
 
   test("uses a Scene default when the Package omits a line", () => {
     expect(lineFor(fox, "aside")).toBe("Just a little aside.");
-    expect(lineFor(spider, "workComplete")).toBe(
+    expect(lineFor(customBot, "workComplete")).toBe(
       "Work is done. Time for a break.",
     );
   });
