@@ -637,7 +637,7 @@ export function SettingsApp() {
         <div
           data-tauri-drag-region
           className={cn(
-            "flex h-[var(--titlebar-height)] shrink-0 items-center gap-2 select-none",
+            "flex h-[var(--titlebar-height)] shrink-0 items-center gap-2.5 select-none",
             mac ? "pl-[78px] pr-3" : "px-4",
           )}
         >
@@ -647,11 +647,11 @@ export function SettingsApp() {
             aria-hidden="true"
             draggable={false}
             data-tauri-drag-region
-            className="size-5 shrink-0 select-none"
+            className="size-7 shrink-0 select-none [filter:drop-shadow(0_1px_2px_rgba(0,0,0,0.16))] dark:[filter:drop-shadow(0_0_0.6px_rgba(255,255,255,0.35))_drop-shadow(0_2px_6px_rgba(0,0,0,0.5))]"
           />
           <span
             data-tauri-drag-region
-            className="text-[0.8125rem] font-semibold tracking-[0.01em] text-sidebar-foreground"
+            className="text-[0.875rem] font-semibold tracking-[-0.01em] text-sidebar-foreground"
           >
             Aside
           </span>

@@ -397,7 +397,7 @@ export function OnboardingApp() {
             aria-hidden="true"
             draggable={false}
             data-tauri-drag-region
-            className="size-5 shrink-0 select-none"
+            className="size-6 shrink-0 select-none [filter:drop-shadow(0_1px_2px_rgba(0,0,0,0.16))] dark:[filter:drop-shadow(0_0_0.6px_rgba(255,255,255,0.35))_drop-shadow(0_2px_6px_rgba(0,0,0,0.5))]"
           />
         }
         showMaximize={false}
