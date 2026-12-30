@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import {
   hydratePackage,
+  PACKAGE_FORMAT,
   parsePackageManifest,
   type CharacterManifest,
 } from "./manifest";
@@ -39,12 +40,14 @@ export function isLoadablePackage(packageId: string): boolean {
 export function manifestFromResolved(
   resolved: ImportedCharacter,
 ): CharacterManifest {
-  const plays = resolvedPlays(resolved.plays);
-  const format = resolved.format ?? (plays ? 3 : 1);
-  const lists = format === 2 || format === 3 || format === 4;
+  const walkOn = resolved.visit.includes("walk-on");
+  const plays = resolvedPlays(resolved.plays) ?? {
+    talk: 1,
+    ...(walkOn ? { walk: 1 } : {}),
+  };
   return hydratePackage(
     parsePackageManifest({
-      format,
+      format: PACKAGE_FORMAT,
       id: resolved.id,
       displayName: resolved.displayName,
       version: resolved.version,
@@ -53,9 +56,9 @@ export function manifestFromResolved(
       model: resolved.model,
       visit: resolved.visit,
       animations: resolved.animations,
-      dialogue: lists ? dialogueLists(resolved.dialogue) : (resolved.dialogue ?? {}),
+      plays,
+      dialogue: dialogueLists(resolved.dialogue),
       presentation: resolved.presentation ?? {},
-      ...(plays && (format === 3 || format === 4) ? { plays } : {}),
     }),
     resolved.id,
     resolved.modelPath ? resolved.modelPath : `/characters/${resolved.id}/${resolved.model}`,
@@ -112,10 +115,15 @@ export function manifestFromPreview(
   },
   modelUrl: string,
 ): CharacterManifest {
-  const plays = previewPlays(preview);
+  const walkOn = preview.visit.includes("walk-on");
+  const plays = {
+    talk: preview.talkPlays ?? 1,
+    ...(walkOn ? { walk: preview.entrancePlays ?? 1 } : {}),
+    ...(preview.idlePlays !== undefined ? { idle: preview.idlePlays } : {}),
+  };
   return hydratePackage(
     parsePackageManifest({
-      format: plays ? 3 : 1,
+      format: PACKAGE_FORMAT,
       id: PREVIEW_PACKAGE_ID,
       displayName: preview.displayName,
       version: "0.1.0",
@@ -126,31 +134,11 @@ export function manifestFromPreview(
         talk: preview.talk,
         ...(preview.walk ? { walk: preview.walk } : {}),
       },
-      ...(plays ? { plays } : {}),
+      plays,
     }),
     PREVIEW_PACKAGE_ID,
     modelUrl,
   );
-}
-
-function previewPlays(preview: {
-  visit: CharacterManifest["visit"];
-  talkPlays?: number;
-  entrancePlays?: number;
-  idlePlays?: number;
-}): { talk: number; walk?: number; idle?: number } | undefined {
-  const talk = preview.talkPlays ?? 1;
-  const entrance = preview.entrancePlays ?? 1;
-  const walkOn = preview.visit.includes("walk-on");
-  if (talk === 1 && preview.idlePlays === undefined && (!walkOn || entrance === 1)) {
-    return undefined;
-  }
-
-  return {
-    talk,
-    ...(walkOn ? { walk: entrance } : {}),
-    ...(preview.idlePlays !== undefined ? { idle: preview.idlePlays } : {}),
-  };
 }
 
 type ImportedCharacter = {
@@ -165,7 +153,7 @@ type ImportedCharacter = {
   visit: CharacterManifest["visit"];
   animations: CharacterManifest["animations"];
   format?: number;
-  dialogue?: CharacterManifest["dialogue"];
+  dialogue?: Record<string, string | string[] | { lines: string[]; longWork?: string[] }>;
   presentation?: CharacterManifest["presentation"];
   plays?: {
     talk: number;
@@ -189,7 +177,7 @@ function resolvedPlays(
 }
 
 function dialogueLists(
-  dialogue: CharacterManifest["dialogue"] | undefined,
+  dialogue: ImportedCharacter["dialogue"],
 ): CharacterManifest["dialogue"] {
   const lists: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(dialogue ?? {})) {

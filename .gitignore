@@ -41,3 +41,8 @@ blender/*.blend1
 blender/local/
 
 *.csv
+
+# Environment files and local secrets
+.env
+.env.*
+!.env.example

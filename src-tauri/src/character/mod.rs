@@ -963,17 +963,21 @@ fn scout_record(state: &CharacterState) -> CharacterRecord {
             walk: Some("walk".into()),
             talk: "talk".into(),
         }),
-        format: Some(2),
+        format: Some(validate::PACKAGE_FORMAT),
         dialogue: Some(Dialogue {
             test_appearance: Some("Checking the edge. That's the visit.".into()),
             work_complete: Some("Work interval's done. Take the break.".into()),
             break_complete: Some("Break's over. Back to it.".into()),
             aside: Some("A short look-in. The break still counts.".into()),
-            water: None,
-            take_break: None,
+            water: Some("Water check. Take a sip.".into()),
+            take_break: Some("Desk check. Stand up for a minute.".into()),
         }),
         presentation: Some(Presentation::default()),
-        plays: None,
+        plays: Some(validate::Plays {
+            talk: 1,
+            walk: Some(1),
+            idle: None,
+        }),
         diagnostics: Vec::new(),
     }
 }
@@ -998,7 +1002,7 @@ fn fox_record(state: &CharacterState) -> CharacterRecord {
             walk: Some("Walk".into()),
             talk: "Survey".into(),
         }),
-        format: Some(1),
+        format: Some(validate::PACKAGE_FORMAT),
         dialogue: Some(Dialogue {
             test_appearance: Some("Just checking in.".into()),
             work_complete: None,
@@ -1008,7 +1012,11 @@ fn fox_record(state: &CharacterState) -> CharacterRecord {
             take_break: None,
         }),
         presentation: Some(Presentation::default()),
-        plays: None,
+        plays: Some(validate::Plays {
+            talk: 1,
+            walk: Some(1),
+            idle: None,
+        }),
         diagnostics: Vec::new(),
     }
 }
@@ -1111,14 +1119,14 @@ fn resolved_from(record: &CharacterRecord) -> Result<ResolvedCharacter, String> 
 
 fn package_format_doc_path(app: &AppHandle) -> PathBuf {
     if let Ok(path) = app.path().resolve(
-        "CHARACTER_PACKAGE_FORMAT_4.md",
+        "CHARACTER_PACKAGE_FORMAT.md",
         tauri::path::BaseDirectory::Resource,
     ) {
         if path.exists() {
             return path;
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../Docs/CHARACTER_PACKAGE_FORMAT_4.md")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../Docs/CHARACTER_PACKAGE_FORMAT.md")
 }
 
 pub(crate) fn reveal_in_file_manager(path: &Path) -> Result<(), String> {

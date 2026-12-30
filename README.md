@@ -127,8 +127,8 @@ To debug an issue, open Settings, General, Advanced & diagnostics, and click Exp
 
 Prerequisites:
 
-- [Bun](https://bun.sh/)
-- Stable [Rust](https://www.rust-lang.org/tools/install)
+- [Bun](https://bun.sh/) (tested with `1.4.4`)
+- Stable [Rust](https://www.rust-lang.org/tools/install) (tested with `1.98.0`)
 - [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS (WebView2 and MSVC build tools on Windows; Xcode Command Line Tools on macOS)
 
 ```bash
@@ -158,7 +158,7 @@ bun tauri build
 - [Docs/ASIDE_BRAND_CONTEXT.md](Docs/ASIDE_BRAND_CONTEXT.md), name, philosophy, and brand boundary
 - [Docs/ASIDE_NAMING_SYSTEM.md](Docs/ASIDE_NAMING_SYSTEM.md), product vocabulary and code naming
 - [Docs/DESIGN_LANGUAGE.md](Docs/DESIGN_LANGUAGE.md), visual tokens, window chrome, and accessibility rules
-- [Docs/CHARACTER_PACKAGE_FORMAT_1.md](Docs/CHARACTER_PACKAGE_FORMAT_1.md) through [FORMAT_4](Docs/CHARACTER_PACKAGE_FORMAT_4.md), Character Package authoring and validation contracts
+- [Docs/CHARACTER_PACKAGE_FORMAT.md](Docs/CHARACTER_PACKAGE_FORMAT.md), Character Package authoring and validation contract
 - [Docs/adr/](Docs/adr/), Architecture Decision Records
 - [THIRD_PARTY_ASSETS.md](THIRD_PARTY_ASSETS.md), bundled and dev-only asset credits and licenses
 - [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)

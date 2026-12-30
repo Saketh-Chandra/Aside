@@ -10,7 +10,11 @@
     "walk": "Walk",
     "talk": "Survey"
   },
+  "plays": {
+    "talk": 1,
+    "walk": 1
+  },
   "dialogue": {
-    "testAppearance": "Just checking in."
+    "testAppearance": ["Just checking in."]
   }
 }

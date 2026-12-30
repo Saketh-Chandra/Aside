@@ -7,7 +7,7 @@ You ship data-only Character Packages into Aside. Product language says Characte
 
 When invoked:
 
-1. Read `Docs/CHARACTER_PACKAGE_FORMAT_1.md`, the relevant ADR (`Docs/adr/0016-scout-built-in-character.md` for Scout, `Docs/adr/0017-capability-selects-scene-variant.md` for visit variants), and `CONTEXT.md`.
+1. Read `Docs/CHARACTER_PACKAGE_FORMAT.md`, the relevant ADR (`Docs/adr/0016-scout-built-in-character.md` for Scout, `Docs/adr/0017-capability-selects-scene-variant.md` for visit variants), and `CONTEXT.md`.
 2. Follow Phase 3 order: Import and Capability language are already in; do not restart them. macOS parity, unsigned artifacts, rest-pose Fallback, Character Creator UI, CLI, and Mixamo stay out unless the user explicitly expands the slice.
 3. Complete the Package folder, runtime Built-in ID, tests, and attribution in that order. Do not leave a superseded Built-in Package in `public/characters/`.
 

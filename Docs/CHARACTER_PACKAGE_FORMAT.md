@@ -1,8 +1,6 @@
 # Character Package format 1
 
-Status: accepted. This is the version-matched technical contract Aside ships. [ADR-0017](adr/0017-capability-selects-scene-variant.md) replaced Format `0`.
-
-[ADR-0018](adr/0018-settings-authored-package-and-line-catalog.md) records a later Settings authoring path and a Line catalog. Dialogue lists belong to Manifest Format `2`. Format `1` remains this contract until that work is built.
+Status: accepted. This is the single version-matched Character Package contract Aside ships. (Earlier pre-release drafts numbered `0` through `4` were consolidated into this single Format `1` specification before `1.0.0-beta.1`.)
 
 Ordinary product language says “Create a Character” and “Import a Character”; authoring tools, diagnostics, and this specification use **Character Package**.
 
@@ -15,7 +13,8 @@ Format `1` supports:
 - a required `visit` list of Aside-owned Scene variants;
 - required `idle` and `talk` Action-to-Clip mappings;
 - a `walk` mapping only when `visit` lists `walk-on`;
-- optional static dialogue;
+- `plays` whole-Play counts for `talk`, `walk` (when `visit` lists `walk-on`), and optional `idle`;
+- optional static `dialogue` sentence lists (including `water`, `takeBreak`, and the `longWork` Tag on `workComplete`);
 - optional standing Presentation;
 - optional author and description.
 
@@ -25,7 +24,7 @@ The first Capability is `visit`. Aside selects it for every current Trigger. The
 
 ## Folder layout
 
-A format `1` Package is a flat folder:
+A Character Package is a flat folder:
 
 ```text
 sleepy-robot/
@@ -68,11 +67,23 @@ Walk-on example:
     "walk": "RobotWalk",
     "talk": "RobotTalk"
   },
+  "plays": {
+    "talk": 2,
+    "walk": 1,
+    "idle": 1
+  },
   "dialogue": {
-    "testAppearance": "Yes, I am awake. Technically.",
-    "workComplete": "You survived another work interval.",
-    "breakComplete": "Back to it.",
-    "aside": "A break would improve both of our attitudes."
+    "testAppearance": ["Yes, I am awake. Technically."],
+    "workComplete": {
+      "lines": ["You survived another work interval.", "Work's finished. Take the break."],
+      "longWork": ["That was a long one. Take the break."]
+    },
+    "breakComplete": ["Back to it."],
+    "aside": ["A break would improve both of our attitudes."],
+    "water": ["There's water if you want it.", "A glass of water, then I'll go."],
+    "takeBreak": {
+      "lines": ["You've been at this a while. Step away."]
+    }
   },
   "presentation": {
     "rotateZDeg": 0
@@ -93,6 +104,9 @@ In-place example:
   "animations": {
     "idle": "RobotIdle",
     "talk": "RobotTalk"
+  },
+  "plays": {
+    "talk": 1
   }
 }
 ```
@@ -106,15 +120,45 @@ In-place example:
 - `model`: safe leaf filename ending in `.glb`; it cannot contain `/`, `\`, `:`, `..`, or an absolute path.
 - `visit`: a non-empty array of unique Scene variants. Allowed values are `walk-on` and `in-place`. Order is ignored. Listing both is valid; Aside uses `walk-on`.
 - `animations`: an exact object with non-empty `idle` and `talk` Clip names. `walk` is required when `visit` lists `walk-on`, and is invalid when it does not.
+- `plays`: an exact object recording how many whole Plays a visit waits (see [Play counts](#play-counts)). `talk` is required. `walk` is required when `visit` lists `walk-on`, and is invalid when it does not. `idle` is optional.
 
 ### Optional fields
 
 - `author`: non-empty creator credit.
 - `description`: short plain-text Character description.
-- `dialogue`: an exact object whose supported keys are `testAppearance`, `workComplete`, `breakComplete`, and `aside`. Values are non-empty static text.
+- `dialogue`: an exact object whose supported keys are `testAppearance`, `workComplete`, `breakComplete`, `aside`, `water`, and `takeBreak` (see [Dialogue](#dialogue)).
 - `presentation`: an exact object with optional finite `rotateZDeg`.
 
-The Manifest and every nested object are strict. Unknown fields fail validation. New fields require a new Manifest Format.
+The Manifest and every nested object are strict. Unknown fields fail validation. Breaking schema changes require a new Manifest Format.
+
+## Play counts
+
+A Play is one pass of a Clip, from its first frame through its last frame. The next Play starts again at the first frame.
+
+- `plays.talk` is required. It is a whole number of at least `1`. The talk step plays the talk Clip that many times. One line stays up for the whole step and does not advance to another sentence. A missing talk Clip still stands in with the idle Clip, and that step lasts the talk count of the idle Clip.
+- `plays.walk` is the entrance count (the `walk` Action's count). It is required when `visit` lists `walk-on`, and invalid otherwise, matching the `walk` Clip. The count is the same on the way in and the way out, and the Character moves for the full length of those Plays. An in-place visit ignores the entrance count.
+- `plays.idle` is optional. Omit it and the idle Clip is only the landing frame before the line. Set it to a whole number of at least `1` and the Character holds that many Plays at the rest spot after arriving and before the line. In-place does the same before the talk Plays.
+
+Zero is not a valid count. There is no upper bound.
+
+A visit uses these counts for every Trigger, including Pomodoro, random, reminder, and tray visits. Test Appearance plays the counts on the form without writing the Package. Send away still stops whichever Clip is playing and returns to the Idle phase.
+
+## Dialogue
+
+Each Dialogue value is either a non-empty array of non-empty sentences, or an object:
+
+```json
+"workComplete": {
+  "lines": ["Work interval's done. Take the break.", "Work's finished. The break is yours."],
+  "longWork": ["That was a long one. Take the break."]
+}
+```
+
+- A bare single string is invalid. Use a one-element array instead (e.g. `["Still here."]`).
+- In the object form, `lines` is required and must be a non-empty array of non-empty sentences.
+- `longWork` is allowed only on `workComplete`. It is the Long Work Tag: a finished Work interval of at least 50 minutes. When that Tag matches and the chosen source has those sentences, they replace that key's ordinary lines. They do not add a Trigger.
+
+Aside picks any eligible sentence except the one it just said for that Trigger, when another sentence is eligible. A Character with no Dialogue for a Trigger uses the Line catalog (Aside's default sentences for that Trigger plus any the person added). The catalog does not fill a missing Long Work Tag when that Character already has Dialogue for `workComplete`.
 
 ## Scene variants
 
@@ -128,12 +172,10 @@ A swing, a web, a laser, or a glowing blade is a Clip and meshes in the GLB. A b
 
 `format` and `version` answer different questions:
 
-- Manifest `format` identifies a Package-contract compatibility generation.
+- Manifest `format` identifies a Package-contract compatibility generation (currently only `1`).
 - Package `version` identifies a release of one Character Package.
 
-Aside accepts format `1`, format `2`, format `3`, and format `4`. Format `1` stays valid. Format `2` is a Dialogue key that holds a list of sentences. See [format 2](CHARACTER_PACKAGE_FORMAT_2.md). Format `3` keeps those lists and records Play counts. See [format 3](CHARACTER_PACKAGE_FORMAT_3.md). Format `4` keeps format `3` and adds Dialogue keys for water and take-a-break. See [format 4](CHARACTER_PACKAGE_FORMAT_4.md). Format `1` and format `2` mean one entrance Play, one talk Play, and no idle hold.
-
-Package IDs are globally unique across built-in, development, enabled, disabled, and unavailable Packages. Import rejects every duplicate. Built-in and debug IDs such as `scout`, `fox`, and `spider-man` are reserved and cannot be shadowed.
+Package IDs are globally unique across built-in, development, enabled, disabled, and unavailable Packages. Import rejects every duplicate. Built-in and debug IDs (`scout` and `fox`) are reserved and cannot be shadowed.
 
 Reload is the only update path. It requires the same Package ID. A newer Package Version proceeds normally; a same-version replacement or downgrade requires a warning and confirmation.
 
@@ -153,7 +195,7 @@ Before installation, validation must:
 
 1. enumerate the source folder without following links;
 2. enforce the flat allowlist and size limits;
-3. parse the strict Manifest and validate ID, Package Version, and `visit`;
+3. parse the strict Manifest and validate ID, Package Version, `visit`, `plays`, and `dialogue`;
 4. reject duplicate or reserved IDs;
 5. confirm that the referenced model is the Package's only GLB;
 6. parse the GLB container and glTF JSON;
@@ -224,7 +266,7 @@ Settings shows one unified Characters list:
 
 - Scout is marked **Built-in**, always enabled, and cannot be Reloaded or Removed.
 - Imported Characters are marked **Imported**.
-- Fox and Spider-Man are marked **Development** and appear only in debug builds.
+- Fox is marked **Development** and appears only in debug builds.
 
 Exactly one enabled Character is Selected. Every tray, Pomodoro, and random Trigger uses it; enabled Characters are available choices, not a random pool.
 

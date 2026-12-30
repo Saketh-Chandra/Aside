@@ -5,6 +5,9 @@ description = "A 3D character steps onto your screen to remind you to drink wate
 authors = ["Saketh Chandra"]
 license = "BSD-3-Clause"
 repository = "https://github.com/Saketh-Chandra/Aside"
+homepage = "https://github.com/Saketh-Chandra/Aside"
+readme = "../README.md"
+publish = false
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

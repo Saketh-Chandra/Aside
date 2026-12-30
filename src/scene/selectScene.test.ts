@@ -19,7 +19,8 @@ const customBot = packageFromData(
     model: "character.glb",
     visit: ["walk-on"],
     animations: { idle: "Idle", walk: "Walk", talk: "Talk" },
-    dialogue: { testAppearance: "Checking the edge." },
+    plays: { talk: 1, walk: 1 },
+    dialogue: { testAppearance: ["Checking the edge."] },
   },
   "custom-bot",
 );
@@ -117,7 +118,7 @@ describe("sceneFor", () => {
   test("each Personal reminder beat uses the Character's full talk Play count", () => {
     const paced = packageFromData(
       {
-        format: 3,
+        format: 1,
         id: "paced-bot",
         displayName: "Paced Bot",
         version: "0.1.0",
@@ -178,7 +179,7 @@ describe("sceneFor", () => {
     ]);
   });
 
-  test("a format 1 visit lands on one idle frame and speaks for one Play", () => {
+  test("a visit with default plays lands on one idle frame and speaks for one Play", () => {
     expect(sceneFor("tray.test", fox, "right").map((action) => action.type)).toEqual([
       "enter",
       "land",
@@ -199,7 +200,8 @@ describe("sceneFor", () => {
         model: "character.glb",
         visit: ["in-place"],
         animations: { idle: "Idle", talk: "Talk" },
-        dialogue: { testAppearance: "I am already here." },
+        plays: { talk: 1 },
+        dialogue: { testAppearance: ["I am already here."] },
       },
       "still-bot",
       "/characters/still-bot/character.glb",
@@ -211,10 +213,10 @@ describe("sceneFor", () => {
     ]);
   });
 
-  test("format 3 waits for the recorded Plays and keeps one line for the whole talk step", () => {
+  test("waits for the recorded Plays and keeps one line for the whole talk step", () => {
     const paced = packageFromData(
       {
-        format: 3,
+        format: 1,
         id: "paced-bot",
         displayName: "Paced Bot",
         version: "0.1.0",
@@ -238,7 +240,7 @@ describe("sceneFor", () => {
   test("an in-place visit ignores the entrance count", () => {
     const still = packageFromData(
       {
-        format: 3,
+        format: 1,
         id: "still-paced",
         displayName: "Still Paced",
         version: "0.1.0",

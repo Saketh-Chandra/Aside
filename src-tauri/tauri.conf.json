@@ -31,10 +31,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../Docs/CHARACTER_PACKAGE_FORMAT_1.md": "CHARACTER_PACKAGE_FORMAT_1.md",
-      "../Docs/CHARACTER_PACKAGE_FORMAT_2.md": "CHARACTER_PACKAGE_FORMAT_2.md",
-      "../Docs/CHARACTER_PACKAGE_FORMAT_3.md": "CHARACTER_PACKAGE_FORMAT_3.md",
-      "../Docs/CHARACTER_PACKAGE_FORMAT_4.md": "CHARACTER_PACKAGE_FORMAT_4.md",
+      "../Docs/CHARACTER_PACKAGE_FORMAT.md": "CHARACTER_PACKAGE_FORMAT.md",
       "../LICENSE": "LICENSE",
       "windows/bin/aside.cmd": "bin/aside.cmd",
       "windows/bin/aside": "bin/aside",

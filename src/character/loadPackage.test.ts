@@ -54,11 +54,11 @@ describe("loadable packages", () => {
       },
       "asset://local/pebble.glb",
     );
-    expect(manifest.format).toBe(3);
+    expect(manifest.format).toBe(1);
     expect(manifest.plays).toEqual({ talk: 2, walk: 1, idle: 1 });
   });
 
-  test("default preview counts stay format 1", () => {
+  test("default preview counts write talk and walk plays", () => {
     const manifest = manifestFromPreview(
       {
         displayName: "Pebble",
@@ -72,10 +72,10 @@ describe("loadable packages", () => {
       "asset://local/pebble.glb",
     );
     expect(manifest.format).toBe(1);
-    expect(manifest.plays).toBeUndefined();
+    expect(manifest.plays).toEqual({ talk: 1, walk: 1 });
   });
 
-  test("an imported format 4 Package keeps water and takeBreak", () => {
+  test("an imported Package keeps water and takeBreak", () => {
     const manifest = manifestFromResolved({
       id: "ripple",
       displayName: "Ripple",
@@ -83,7 +83,7 @@ describe("loadable packages", () => {
       model: "character.glb",
       modelPath: "C:\\Aside\\ripple\\character.glb",
       bundled: false,
-      format: 4,
+      format: 1,
       visit: ["in-place"],
       animations: { idle: "idle", talk: "idle" },
       plays: { talk: 1 },
@@ -92,7 +92,7 @@ describe("loadable packages", () => {
         takeBreak: "You've been at this a while. Step away.",
       },
     });
-    expect(manifest.format).toBe(4);
+    expect(manifest.format).toBe(1);
     expect(manifest.dialogue.water).toEqual(["There's water if you want it."]);
     expect(manifest.dialogue.takeBreak).toEqual([
       "You've been at this a while. Step away.",

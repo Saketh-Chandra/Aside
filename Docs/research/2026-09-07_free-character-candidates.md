@@ -8,7 +8,7 @@ Verified: 2026-09-07; expanded 2026-09-19 (Talking Tom / Outfit7 EULA, Styloo, M
 
 A shippable Built-in Character Package must:
 
-- be a flat folder with one self-contained GLB ([`Docs/CHARACTER_PACKAGE_FORMAT_0.md`](../CHARACTER_PACKAGE_FORMAT_0.md));
+- be a flat folder with one self-contained GLB ([`Docs/CHARACTER_PACKAGE_FORMAT.md`](../CHARACTER_PACKAGE_FORMAT.md));
 - declare `idle`, `walk`, and `talk` Action mappings; idle must exist in the model; walk/talk may Fall back to idle, but this Character is supposed to keep **real** Clips;
 - live in git and in the installed Package folder; Settings can **Show in Explorer**, so the GLB is an extractable file, not an embedded game blob;
 - be IP-safe for the *character*, not only the mesh file (Spider-Man taught that CC BY on a Sketchfab file is not Marvel rights);

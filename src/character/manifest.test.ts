@@ -18,13 +18,14 @@ const walkOn = {
   model: "Fox.glb",
   visit: ["walk-on"],
   animations: { idle: "Survey", walk: "Walk", talk: "Survey" },
+  plays: { talk: 1, walk: 1 },
 } as const;
 
 describe("package manifest", () => {
   test("loads the Scout Package from disk", async () => {
     const scout = packageFromData(await Bun.file(scoutPath).json(), "scout");
     expect(scout.id).toBe("scout");
-    expect(scout.format).toBe(4);
+    expect(scout.format).toBe(1);
     expect(scout.version).toBe("0.2.0");
     expect(scout.visit).toEqual(["walk-on"]);
     expect(scout.displayName).toBe("Scout");
@@ -58,6 +59,7 @@ describe("package manifest", () => {
         model: "character.glb",
         visit: ["walk-on"],
         animations: { idle: "idle", walk: "walk", talk: "talk" },
+        plays: { talk: 1, walk: 1 },
         presentation: { rotateZDeg: 180 },
       },
       "rotated-bot",
@@ -77,6 +79,7 @@ describe("package manifest", () => {
       model: "character.glb",
       visit: ["in-place"],
       animations: { idle: "Idle", talk: "Talk" },
+      plays: { talk: 1 },
     });
     expect(still.visit).toEqual(["in-place"]);
     expect(still.animations.walk).toBeUndefined();
@@ -92,17 +95,15 @@ describe("package manifest", () => {
     expect(() => packageFromData(foxJson, "other-bot")).toThrow(/does not match/);
   });
 
-  test("rejects Format 0", () => {
-    expect(() =>
-      parsePackageManifest({
-        format: 0,
-        id: "fox",
-        displayName: "Fox",
-        version: "0.1.0",
-        model: "Fox.glb",
-        animations: { idle: "Survey", walk: "Walk", talk: "Survey" },
-      }),
-    ).toThrow();
+  test("rejects old format numbers", () => {
+    for (const oldFormat of [0, 2, 3, 4]) {
+      expect(() =>
+        parsePackageManifest({
+          ...walkOn,
+          format: oldFormat,
+        }),
+      ).toThrow();
+    }
   });
 
   test("rejects a missing format", () => {
@@ -162,21 +163,9 @@ describe("package manifest", () => {
     expect(() => parsePackageManifest({ ...walkOn, visit: [] })).toThrow();
   });
 
-  test("format 1 and format 2 mean one Play and no idle hold", () => {
-    const fox = parsePackageManifest(walkOn);
-    expect(playCounts(fox)).toEqual({ talk: 1, entrance: 1 });
-    expect(() =>
-      parsePackageManifest({
-        ...walkOn,
-        plays: { talk: 2, walk: 1 },
-      }),
-    ).toThrow(/format 3/);
-  });
-
-  test("format 3 records talk, entrance, and an optional idle hold", () => {
+  test("requires plays and validates walk count against visit", () => {
     const paced = parsePackageManifest({
       ...walkOn,
-      format: 3,
       dialogue: { aside: ["Still here."] },
       plays: { talk: 2, walk: 2, idle: 1 },
     });
@@ -184,21 +173,18 @@ describe("package manifest", () => {
     expect(() =>
       parsePackageManifest({
         ...walkOn,
-        format: 3,
-        plays: { talk: 2, walk: 1 },
-        dialogue: { aside: "One sentence is format 1." },
+        plays: undefined,
       }),
-    ).toThrow(/list of sentences/);
+    ).toThrow();
     expect(() =>
       parsePackageManifest({
         ...walkOn,
-        format: 3,
         plays: { talk: 0, walk: 1 },
       }),
     ).toThrow();
     expect(() =>
       parsePackageManifest({
-        format: 3,
+        format: 1,
         id: "still-bot",
         displayName: "Still Bot",
         version: "0.1.0",
@@ -210,13 +196,16 @@ describe("package manifest", () => {
     ).toThrow(/walk-on/);
   });
 
-  test("format 4 keeps format 3 Play counts and adds water and takeBreak", () => {
+  test("validates dialogue lists including water, takeBreak, and longWork", () => {
     const reminded = parsePackageManifest({
       ...walkOn,
-      format: 4,
       dialogue: {
         water: ["There's water if you want it."],
         takeBreak: { lines: ["You've been at this a while. Step away."] },
+        workComplete: {
+          lines: ["Done."],
+          longWork: ["Long one."],
+        },
       },
       plays: { talk: 2, walk: 1 },
     });
@@ -224,26 +213,15 @@ describe("package manifest", () => {
     expect(() =>
       parsePackageManifest({
         ...walkOn,
-        format: 3,
-        plays: { talk: 1, walk: 1 },
-        dialogue: { water: ["There's water if you want it."] },
-      }),
-    ).toThrow(/format 4/);
-    expect(() =>
-      parsePackageManifest({
-        ...walkOn,
-        format: 4,
-        plays: { talk: 1, walk: 1 },
         dialogue: { water: "There's water if you want it." },
       }),
-    ).toThrow(/list of sentences/);
+    ).toThrow();
     expect(() =>
       parsePackageManifest({
         ...walkOn,
-        format: 4,
-        dialogue: { water: ["There's water if you want it."] },
+        dialogue: { aside: { lines: ["Hi."], longWork: ["No."] } },
       }),
-    ).toThrow(/Play counts/);
+    ).toThrow(/workComplete/);
   });
 });
 

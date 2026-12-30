@@ -373,7 +373,7 @@ The clocks were stopping Clips mid-way, and holding a short talk Clip's last fra
 
 ### Consequence
 
-Built. The scene waits for whole Plays. Format `3` keeps Format `2` Dialogue and is recorded in [CHARACTER_PACKAGE_FORMAT_3.md](../CHARACTER_PACKAGE_FORMAT_3.md). Test Appearance plays the form's counts and does not write the Package. The Built-in Character has no Edit control, so Scout stays at 1 Play and no idle hold. One line covers the whole talk step. Send away still stops the Clip that is playing. The published variants stay `walk-on` and `in-place`.
+Built. The scene waits for whole Plays. Play counts and Dialogue lists are now part of [CHARACTER_PACKAGE_FORMAT.md](../CHARACTER_PACKAGE_FORMAT.md) (originally introduced as Format `3` before pre-beta consolidation). Test Appearance plays the form's counts and does not write the Package. The Built-in Character has no Edit control, so Scout stays at 1 Play and no idle hold. One line covers the whole talk step. Send away still stops the Clip that is playing. The published variants stay `walk-on` and `in-place`.
 
 ------------------------------------------------------------------------
 

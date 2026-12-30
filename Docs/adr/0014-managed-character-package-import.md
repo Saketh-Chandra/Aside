@@ -21,7 +21,7 @@ This keeps Package handling local, deterministic, recoverable, and reusable by a
 
 ## Consequences
 
-- Format `0` gains a required Package `version`, optional `author` and `description`, strict unknown-field rejection, and the limits in `Docs/CHARACTER_PACKAGE_FORMAT_0.md`.
+- Format `0` gains a required Package `version`, optional `author` and `description`, strict unknown-field rejection, and the limits later consolidated into `Docs/CHARACTER_PACKAGE_FORMAT.md`.
 - Settings owns Import, selection, Enable/Disable, Reload, Remove, diagnostics, and Show in Explorer.
 - Scout is the Built-in fallback (ADR-016). A valid imported Character can become the single Selected Character used by tray, Pomodoro, and random Appearances.
 - Capability behaviors, Character-creation UI, the CLI executable, AI-harness skills, voice, SFX, and marketplace concerns remain later work.

@@ -13,7 +13,7 @@ Start with:
 9. [../adr/0016-scout-built-in-character.md](../adr/0016-scout-built-in-character.md). Built-in Character identity (Scout). Silhouette brief in [../research/scout-reference.jpg](../research/scout-reference.jpg).
 10. [../DESIGN_LANGUAGE.md](../DESIGN_LANGUAGE.md). Frameless or overlay window chrome, OKLCH tokens, dithering/glass accents, and accessibility overrides.
 11. [../../CONTEXT.md](../../CONTEXT.md), [../ASIDE_BRAND_CONTEXT.md](../ASIDE_BRAND_CONTEXT.md), and [../ASIDE_NAMING_SYSTEM.md](../ASIDE_NAMING_SYSTEM.md). Domain glossary, brand philosophy, and product/code naming.
-12. [../CHARACTER_PACKAGE_FORMAT_1.md](../CHARACTER_PACKAGE_FORMAT_1.md) through [FORMAT_4](../CHARACTER_PACKAGE_FORMAT_4.md). Authoring and Import validation contracts.
+12. [../CHARACTER_PACKAGE_FORMAT.md](../CHARACTER_PACKAGE_FORMAT.md). Authoring and Import validation contract (pre-beta formats `0`–`4` consolidated into Format `1`).
 
 ## Conceptual runtime chain
 

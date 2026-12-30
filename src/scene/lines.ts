@@ -81,9 +81,6 @@ export function dialogueLines(
   if (!entry) {
     return null;
   }
-  if (typeof entry === "string") {
-    return { lines: [entry] };
-  }
   if (Array.isArray(entry)) {
     return { lines: entry };
   }

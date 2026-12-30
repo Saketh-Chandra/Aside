@@ -15,15 +15,9 @@ Start at the root [README.md](../README.md) for product overview, install notes,
 | [../THIRD_PARTY_ASSETS.md](../THIRD_PARTY_ASSETS.md) | Source, license, and attribution ledger for bundled and dev-only assets |
 | [media/README.md](media/README.md) | Screenshot and demo GIF shot list for the root README |
 
-## Character Package contracts
+## Character Package contract
 
-| Format | Document | Status |
-| --- | --- | --- |
-| Format 4 | [CHARACTER_PACKAGE_FORMAT_4.md](CHARACTER_PACKAGE_FORMAT_4.md) | Current (adds `water` and `takeBreak` Dialogue keys) |
-| Format 3 | [CHARACTER_PACKAGE_FORMAT_3.md](CHARACTER_PACKAGE_FORMAT_3.md) | Supported (whole-Play counts) |
-| Format 2 | [CHARACTER_PACKAGE_FORMAT_2.md](CHARACTER_PACKAGE_FORMAT_2.md) | Supported (Dialogue sentence lists) |
-| Format 1 | [CHARACTER_PACKAGE_FORMAT_1.md](CHARACTER_PACKAGE_FORMAT_1.md) | Supported (baseline Import contract) |
-| Format 0 | [CHARACTER_PACKAGE_FORMAT_0.md](CHARACTER_PACKAGE_FORMAT_0.md) | Superseded (rejected by validator) |
+- [CHARACTER_PACKAGE_FORMAT.md](CHARACTER_PACKAGE_FORMAT.md) — single Format `1` authoring and validation contract (consolidates pre-beta drafts `0`–`4`).
 
 ## Architecture & decisions
 
