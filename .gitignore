@@ -46,3 +46,6 @@ blender/local/
 .env
 .env.*
 !.env.example
+
+# Local Cursor agent config and cloud VM scripts
+.cursor/

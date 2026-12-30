@@ -38,6 +38,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun test
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build and attach to draft GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:

@@ -1,6 +1,0 @@
----
-description: Ask which machine to use before any Aside command evaluation or test.
-alwaysApply: true
----
-
-When the user asks to evaluate or test Aside commands, or any similar command check, and the request does not name the machine, ask whether to run on their personal system or the Cursor Windows cloud VM. Do not start the evaluation until they answer.
