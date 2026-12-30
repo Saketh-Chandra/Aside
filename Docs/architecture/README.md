@@ -37,7 +37,6 @@ Moment(s)
 
 - [../adr/0021-scene-studio.md](../adr/0021-scene-studio.md), Scene Studio (future work).
 - Windows code signing, Microsoft Store (MSIX) packaging, and `winget` distribution.
-- Dedicated app logo and icon set replacing the default Tauri 2 icons.
 
 ## Early planning docs
 

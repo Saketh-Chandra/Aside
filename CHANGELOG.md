@@ -6,7 +6,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-- Planned: dedicated app logo and icon set replacing the default Tauri icons.
 - Planned: Windows code signing, Microsoft Store (MSIX) evaluation, and `winget` distribution.
 - Planned: custom animations and optional bundling evaluation for Fox (CC BY 4.0).
 
@@ -21,6 +20,7 @@ First public open-source beta, shipped as unsigned Windows NSIS and macOS builds
 - **Character Packages (Formats 1 to 4).** Import, Reload, Disable, Remove, select, and in-app authoring from a GLB with validation diagnostics and clip fallback rules.
 - **Line catalog.** Aside-owned fallback sentences with add, edit, and remove in Settings.
 - **Settings shell and design language.** Frameless or overlay titlebar, 7 Settings tabs, live miniature Stage preview, 3D Character previews, `System`, `Light`, and `Dark` themes, and accessibility media overrides.
+- **App logo and icon set.** Added the Cobalt Rim logo, desktop app icons, social preview, and light/dark/template tray icons replacing the default Tauri icons.
 - **GitHub CI/CD.** Checks (`bun run check`, `bun test`, `bun run build`, `cargo test`) and a draft GitHub pre-release workflow for tagged builds.
 
 ### Changed

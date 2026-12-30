@@ -397,7 +397,7 @@ Windows 2026-10-21, debug `tauri dev` on this machine, cold start, then two visi
 
 The second visit stayed on the first visit's plateau, and the hidden process used about no CPU. The hidden WebView did not drop back to the September figure. This page is the dev build (Vite plus a loaded Character), so it is not an unsigned-build measurement. A stays unconfirmed.
 
-Windows 2026-11-15, unsigned installer on a clean Windows 11 VM (`saketh@192.168.119.131`), idle before any visit, same process set. aside 26 MB working set (4.6 MB private). WebView 335.1 MB working set (121.4 MB private). CPU 0.016s over the next second. One `aside.exe`, on the console session. The hidden surface is large on the release build too. No visit was driven, so hidden-after-visit and show-to-first-frame are still unrecorded. Full write-up: [2026-11-15 Windows VM idle memory](../research/2026-11-15_windows-vm-idle-memory.md).
+Windows 2026-11-15, unsigned installer on a clean Windows 11 VM, idle before any visit, same process set. aside 26 MB working set (4.6 MB private). WebView 335.1 MB working set (121.4 MB private). CPU 0.016s over the next second. One `aside.exe`, on the console session. The hidden surface is large on the release build too. No visit was driven, so hidden-after-visit and show-to-first-frame are still unrecorded. Full write-up: [2026-11-15 Windows VM idle memory](../research/2026-11-15_windows-vm-idle-memory.md).
 
 ### O-002 --- Renderer window size strategy
 
