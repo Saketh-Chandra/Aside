@@ -378,7 +378,10 @@ export function OnboardingApp() {
 
   const currentStep = STEPS[stepIndex]!;
   const isLastStep = stepIndex === STEPS.length - 1;
-  const companionName = selectedCharacter?.displayName ?? "Scout";
+  const rawCompanionName = (selectedCharacter?.displayName ?? "Scout").trim();
+  const companionName = rawCompanionName
+    ? rawCompanionName[0]!.toUpperCase() + rawCompanionName.slice(1)
+    : "Scout";
 
   return (
     <div
@@ -397,7 +400,7 @@ export function OnboardingApp() {
             aria-hidden="true"
             draggable={false}
             data-tauri-drag-region
-            className="size-6 shrink-0 select-none [filter:drop-shadow(0_1px_2px_rgba(0,0,0,0.16))] dark:[filter:drop-shadow(0_0_0.6px_rgba(255,255,255,0.35))_drop-shadow(0_2px_6px_rgba(0,0,0,0.5))]"
+            className="size-6 shrink-0 select-none [filter:drop-shadow(0_1px_1.5px_rgba(0,0,0,0.1))] dark:[filter:drop-shadow(0_0_0.6px_rgba(255,255,255,0.35))_drop-shadow(0_2px_6px_rgba(0,0,0,0.5))]"
           />
         }
         showMaximize={false}
@@ -487,11 +490,17 @@ export function OnboardingApp() {
                     characterId={selectedCharacter?.id ?? "scout"}
                     displayName={companionName}
                     frameless
-                    className="h-[10.5rem] w-[10.5rem] shrink-0"
+                    className="h-[11.25rem] w-[11.25rem] shrink-0"
                   />
-                  <div className="aside-glass max-w-[17rem] rounded-2xl border px-4 py-3 text-[0.8125rem] leading-5 font-medium text-foreground shadow-lg">
-                    Hi. I will stay out of the way while you focus, then drop by when it
-                    is time to pause.
+                  <div className="aside-glass flex max-w-[17.5rem] items-start gap-2 rounded-2xl border px-4 py-3 text-[0.8125rem] leading-5 font-medium text-foreground shadow-lg">
+                    <span
+                      aria-hidden="true"
+                      className="mt-[0.4375rem] size-1.5 shrink-0 rounded-full bg-brand"
+                    />
+                    <span>
+                      Hi. I will stay out of the way while you focus, then drop by when it
+                      is time to pause.
+                    </span>
                   </div>
                 </div>
 
@@ -775,7 +784,7 @@ export function OnboardingApp() {
               <SettingsCard>
                 <SettingsRow
                   title="Start hidden"
-                  description="Launch quietly into the system tray without opening Settings."
+                  description="Launch quietly into the system tray on startup without opening Settings."
                   control={
                     <Switch
                       aria-label="Start hidden"

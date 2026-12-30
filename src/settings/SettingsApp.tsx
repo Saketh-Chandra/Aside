@@ -637,7 +637,7 @@ export function SettingsApp() {
         <div
           data-tauri-drag-region
           className={cn(
-            "flex h-[var(--titlebar-height)] shrink-0 items-center gap-2.5 select-none",
+            "flex h-[var(--titlebar-height)] shrink-0 items-center gap-1.5 select-none",
             mac ? "pl-[78px] pr-3" : "px-4",
           )}
         >
@@ -647,7 +647,7 @@ export function SettingsApp() {
             aria-hidden="true"
             draggable={false}
             data-tauri-drag-region
-            className="size-7 shrink-0 select-none [filter:drop-shadow(0_1px_2px_rgba(0,0,0,0.16))] dark:[filter:drop-shadow(0_0_0.6px_rgba(255,255,255,0.35))_drop-shadow(0_2px_6px_rgba(0,0,0,0.5))]"
+            className="size-6 shrink-0 select-none [filter:drop-shadow(0_1px_1.5px_rgba(0,0,0,0.1))] dark:[filter:drop-shadow(0_0_0.6px_rgba(255,255,255,0.35))_drop-shadow(0_2px_6px_rgba(0,0,0,0.5))]"
           />
           <span
             data-tauri-drag-region
@@ -657,7 +657,7 @@ export function SettingsApp() {
           </span>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-2.5 pt-1 pb-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-2.5 pt-3 pb-3">
           {NAV_GROUPS.map((group, groupIndex) => (
             <div key={group.label ?? `group-${groupIndex}`} className="space-y-0.5">
               {group.label ? (
@@ -696,7 +696,7 @@ export function SettingsApp() {
           ))}
         </div>
 
-        <div className="flex items-center px-4 py-3 text-[0.6875rem] text-muted-foreground/75">
+        <div className="flex items-center px-5 py-3 text-[0.6875rem] text-muted-foreground/75">
           <span className="tabular-nums">{appVersion ? `v${appVersion}` : ""}</span>
         </div>
       </nav>
@@ -713,10 +713,7 @@ export function SettingsApp() {
                   description="Choose how Aside looks, preview the Stage, and manage startup."
                 />
 
-                <SettingsCard
-                  title="Appearance"
-                  description="Theme applies to both Settings and the Stage dialogue bubble."
-                >
+                <SettingsCard title="Appearance">
                   <SettingsRow
                     title="Theme"
                     description="Follow your computer's appearance, or lock Light or Dark."
@@ -757,7 +754,7 @@ export function SettingsApp() {
                 <SettingsCard title="Startup">
                   <SettingsRow
                     title="Start hidden"
-                    description="Launch quietly into the system tray without opening Settings."
+                    description="Launch quietly into the system tray on startup without opening Settings."
                     control={
                       <Switch
                         aria-label="Start hidden"

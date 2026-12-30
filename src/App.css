@@ -389,9 +389,11 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 /* Quiet themed scrollbar inside Settings & Onboarding containers */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--foreground) 16%, transparent) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--foreground) 16%, transparent) transparent;
+  }
 }
 
 *::-webkit-scrollbar {
@@ -401,6 +403,12 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 
 *::-webkit-scrollbar-track {
   background: transparent;
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 *::-webkit-scrollbar-thumb {

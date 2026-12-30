@@ -1,10 +1,11 @@
 //! The public `aside` command, plus the single-instance lock.
 //!
-//! A second launch with no command exits. A second launch with a command
-//! talks to the running Aside over a local pipe and does not open another
-//! window. Commands that need Aside start it when it is closed. `check` and
-//! `clips` run in the command process. Debug visit names are not part of a
-//! release build.
+//! A second interactive launch asks the running Aside to reveal its window
+//! and then exits. A second launch with `--autostart` or `--no-onboarding`
+//! exits quietly. A second launch with a command talks to the running Aside
+//! over a local pipe and does not open another window. Commands that need
+//! Aside start it when it is closed. `check` and `clips` run in the command
+//! process. Debug visit names are not part of a release build.
 //!
 //! The running Aside always answers in JSON. The command process prints that
 //! JSON for `--json`, and otherwise turns it into text: successes on stdout,
@@ -37,6 +38,14 @@ use crate::{
 };
 
 const INSTANCE_NAME: &str = "Local\\com.saketh-chandra.aside";
+const REVEAL_LINE: &str = "internal:reveal";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LaunchMode {
+    Interactive,
+    Autostart,
+    Background,
+}
 
 enum Job {
     Ready(Outcome),
@@ -53,6 +62,9 @@ pub fn prepare() {
         Err(error) => finish(error.outcome().value(), json),
         Ok(Request::Launch) => {
             if claim_named(INSTANCE_NAME) == InstanceClaim::AlreadyRunning {
+                if !invocation.autostart && !invocation.no_onboarding {
+                    let _ = ipc::request(&format!("{REVEAL_LINE}\n"), Duration::from_secs(3));
+                }
                 process::exit(0);
             }
         }
@@ -107,6 +119,13 @@ fn finish(outcome: Value, json: bool) -> ! {
 }
 
 fn answer(app: &AppHandle, line: &str) -> Reply {
+    if line.trim() == REVEAL_LINE {
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            crate::reveal_on_launch(&app_main);
+        });
+        return reply(Outcome::ok("reveal"), false);
+    }
     let command = match cli::decode_line(line) {
         Ok(command) => command,
         Err(message) => return reply(Outcome::usage(message), false),
@@ -564,9 +583,27 @@ fn console_color(_stream: Stream) -> bool {
     false
 }
 
-pub(crate) fn launch_suppresses_onboarding() -> bool {
+pub(crate) fn launch_mode() -> LaunchMode {
     let args: Vec<String> = env::args().skip(1).collect();
-    cli::parse_invocation(&args).no_onboarding
+    launch_mode_from(&cli::parse_invocation(&args))
+}
+
+fn launch_mode_from(invocation: &cli::Invocation) -> LaunchMode {
+    if invocation.no_onboarding {
+        LaunchMode::Background
+    } else if invocation.autostart {
+        LaunchMode::Autostart
+    } else {
+        LaunchMode::Interactive
+    }
+}
+
+pub(crate) fn should_open_settings_on_launch(mode: LaunchMode, start_hidden: bool) -> bool {
+    match mode {
+        LaunchMode::Interactive => true,
+        LaunchMode::Autostart => !start_hidden,
+        LaunchMode::Background => false,
+    }
 }
 
 fn spawn_app() -> bool {
@@ -922,5 +959,35 @@ mod tests {
         );
         assert_eq!(claim_named(&name), InstanceClaim::Acquired);
         assert_eq!(claim_named(&name), InstanceClaim::AlreadyRunning);
+    }
+
+    #[test]
+    fn launch_mode_controls_settings_window() {
+        assert!(should_open_settings_on_launch(LaunchMode::Interactive, true));
+        assert!(should_open_settings_on_launch(LaunchMode::Interactive, false));
+        assert!(!should_open_settings_on_launch(LaunchMode::Autostart, true));
+        assert!(should_open_settings_on_launch(LaunchMode::Autostart, false));
+        assert!(!should_open_settings_on_launch(LaunchMode::Background, true));
+        assert!(!should_open_settings_on_launch(LaunchMode::Background, false));
+    }
+
+    #[test]
+    fn launch_mode_from_flags() {
+        let parse = |args: &[&str]| {
+            cli::parse_invocation(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(launch_mode_from(&parse(&[])), LaunchMode::Interactive);
+        assert_eq!(
+            launch_mode_from(&parse(&["--autostart"])),
+            LaunchMode::Autostart
+        );
+        assert_eq!(
+            launch_mode_from(&parse(&["--no-onboarding"])),
+            LaunchMode::Background
+        );
+        assert_eq!(
+            launch_mode_from(&parse(&["--autostart", "--no-onboarding"])),
+            LaunchMode::Background
+        );
     }
 }

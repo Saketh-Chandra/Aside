@@ -133,7 +133,7 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
 
         builder
     }
-    .tooltip("Aside — Work ready")
+    .tooltip("Aside - Work ready")
     .menu(&menu)
     .on_menu_event(|app, event| match event.id().as_ref() {
         "start-pause" => crate::on_start_pause(app),
@@ -197,7 +197,7 @@ pub fn refresh_tray(app: &AppHandle) {
     let _ = tray.snooze.set_text(&snooze_text);
     let _ = tray
         .icon
-        .set_tooltip(Some(&format!("Aside — {}", snapshot.label)));
+        .set_tooltip(Some(&format!("Aside - {}", snapshot.label)));
 }
 
 pub fn sync_character_checks(app: &AppHandle, selected_id: &str) {

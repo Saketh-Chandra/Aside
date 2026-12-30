@@ -1068,6 +1068,14 @@ fn reset_settings_window_state(app: &AppHandle) {
     *lock(&runtime.settings_open_requested) = false;
 }
 
+pub(crate) fn reveal_on_launch(app: &AppHandle) {
+    if !is_onboarding_complete(app) {
+        open_onboarding_window(app);
+    } else {
+        open_settings(app);
+    }
+}
+
 pub(crate) fn open_settings(app: &AppHandle) {
     if app.get_webview_window("settings").is_none() {
         let runtime = app.state::<Runtime>();
@@ -1325,7 +1333,8 @@ pub fn run() {
             let settings = load_settings(&data_dir);
             let start_hidden = settings.start_hidden;
             let needs_onboarding = !settings.is_onboarding_complete();
-            let suppress_onboarding = control::launch_suppresses_onboarding();
+            let launch_mode = control::launch_mode();
+            let suppress_onboarding = matches!(launch_mode, control::LaunchMode::Background);
             let pomodoro = load_pomodoro(&data_dir);
             let random = load_random(&data_dir, &settings);
             let reminder = load_reminder(&data_dir);
@@ -1385,7 +1394,7 @@ pub fn run() {
             reconcile_lead(app.handle());
             if needs_onboarding && !suppress_onboarding {
                 open_onboarding_window(app.handle());
-            } else if !start_hidden {
+            } else if control::should_open_settings_on_launch(launch_mode, start_hidden) {
                 open_settings(app.handle());
             }
             Ok(())
