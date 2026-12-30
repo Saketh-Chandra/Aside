@@ -9,6 +9,7 @@ import {
   CommandLineIcon,
   Download01Icon,
   HistoryIcon,
+  InformationCircleIcon,
   LaptopIcon,
   Message01Icon,
   Moon01Icon,
@@ -56,6 +57,7 @@ import { LineCatalogSection } from "./LineCatalogSection";
 import { PersonalRemindersSection } from "./PersonalRemindersSection";
 import { CliSetupSection } from "./CliSetupSection";
 import { SkillSection } from "./SkillSection";
+import { AboutSection } from "./AboutSection";
 import { isMacPlatform, WindowTitlebar } from "./WindowTitlebar";
 import { StagePreview } from "./StagePreview";
 import { settingsSchema, timerSnapshotSchema, type TimerSnapshot } from "./schema";
@@ -69,7 +71,8 @@ type Page =
   | "catalog"
   | "reminders"
   | "visits"
-  | "cli";
+  | "cli"
+  | "about";
 
 type OutcomeFilter = "all" | RecentVisit["outcome"];
 
@@ -167,6 +170,7 @@ const NAV_GROUPS: {
     items: [
       { id: "visits", label: "Recent visits", icon: HistoryIcon },
       { id: "cli", label: "CLI & skills", icon: CommandLineIcon },
+      { id: "about", label: "About", icon: InformationCircleIcon },
     ],
   },
 ];
@@ -697,7 +701,16 @@ export function SettingsApp() {
         </div>
 
         <div className="flex items-center px-5 py-3 text-[0.6875rem] text-muted-foreground/75">
-          <span className="tabular-nums">{appVersion ? `v${appVersion}` : ""}</span>
+          {appVersion ? (
+            <button
+              type="button"
+              onClick={() => onSelectPage("about")}
+              className="cursor-pointer tabular-nums transition-colors outline-none hover:text-sidebar-foreground focus-visible:underline"
+              title="About Aside"
+            >
+              v{appVersion}
+            </button>
+          ) : null}
         </div>
       </nav>
 
@@ -1357,6 +1370,20 @@ export function SettingsApp() {
                 />
                 <CliSetupSection onNotice={setNotice} onError={setError} />
                 <SkillSection onNotice={setNotice} onError={setError} />
+              </>
+            ) : null}
+
+            {page === "about" ? (
+              <>
+                <PageHeader
+                  title="About"
+                  description="Version details, project links, license, and credits."
+                />
+                <AboutSection
+                  appVersion={appVersion}
+                  onNotice={setNotice}
+                  onError={setError}
+                />
               </>
             ) : null}
 

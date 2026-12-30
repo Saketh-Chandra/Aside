@@ -350,6 +350,17 @@ export function openReleaseNotes() {
   return invoke("open_release_notes");
 }
 
+export type AboutLinkKind =
+  | "repository"
+  | "issues"
+  | "security"
+  | "license"
+  | "release_notes";
+
+export function openAboutLink(kind: AboutLinkKind) {
+  return invoke("open_about_link", { kind });
+}
+
 const autostartStatusSchema = z.object({
   supported: z.boolean(),
   enabled: z.boolean(),

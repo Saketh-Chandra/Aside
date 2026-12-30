@@ -1432,6 +1432,7 @@ pub fn run() {
             catalog::remove_line_catalog_sentence,
             diag::export_diagnostic_log,
             diag::open_release_notes,
+            diag::open_about_link,
             visits::get_recent_visits,
             visits::get_recent_visits_page,
             personal::list_personal_reminders,
