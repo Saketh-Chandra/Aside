@@ -6,8 +6,7 @@
 
 ## One-line concept
 
-A lightweight desktop companion where 3D characters briefly step into
-your workday, interact with you, and disappear.
+A 3D character steps onto your screen to remind you to drink water, stand up, and walk away from your desk. Then it leaves.
 
 ## Why "Aside"
 
@@ -148,9 +147,9 @@ let the product experience explain the name.
 Aside should not feel like:
 
 -   a productivity dashboard
--   a conventional notification manager
+-   a focus app
 -   a chatbot window
--   a desktop pet that constantly demands attention
+-   a side pet or companion that hangs around constantly
 -   an AI assistant that is always visible
 
 It should feel like:

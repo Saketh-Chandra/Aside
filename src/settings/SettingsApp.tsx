@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
@@ -8,6 +9,7 @@ import {
   CommandLineIcon,
   Download01Icon,
   HistoryIcon,
+  InformationCircleIcon,
   LaptopIcon,
   Message01Icon,
   Moon01Icon,
@@ -31,6 +33,7 @@ import {
   SettingsRow,
 } from "@/components/ui/settings-primitives";
 import { cn } from "@/lib/utils";
+import asideLogo from "@/assets/aside-logo.png";
 import { useTheme, type ThemePreference } from "@/theme/theme";
 import {
   exportDiagnosticLog,
@@ -39,7 +42,7 @@ import {
   loadRecentVisitsPage,
   loadSettings,
   loadTimerSnapshot,
-  openAlphaNotes,
+  openReleaseNotes,
   openOnboarding,
   reportSettingsReady,
   saveSettings,
@@ -54,6 +57,7 @@ import { LineCatalogSection } from "./LineCatalogSection";
 import { PersonalRemindersSection } from "./PersonalRemindersSection";
 import { CliSetupSection } from "./CliSetupSection";
 import { SkillSection } from "./SkillSection";
+import { AboutSection } from "./AboutSection";
 import { isMacPlatform, WindowTitlebar } from "./WindowTitlebar";
 import { StagePreview } from "./StagePreview";
 import { settingsSchema, timerSnapshotSchema, type TimerSnapshot } from "./schema";
@@ -67,7 +71,8 @@ type Page =
   | "catalog"
   | "reminders"
   | "visits"
-  | "cli";
+  | "cli"
+  | "about";
 
 type OutcomeFilter = "all" | RecentVisit["outcome"];
 
@@ -165,6 +170,7 @@ const NAV_GROUPS: {
     items: [
       { id: "visits", label: "Recent visits", icon: HistoryIcon },
       { id: "cli", label: "CLI & skills", icon: CommandLineIcon },
+      { id: "about", label: "About", icon: InformationCircleIcon },
     ],
   },
 ];
@@ -249,6 +255,19 @@ export function SettingsApp() {
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [autostart, setAutostart] = useState<AutostartStatus | null>(null);
   const [autostartBusy, setAutostartBusy] = useState(false);
+  const [appVersion, setAppVersion] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    void getVersion()
+      .then((version) => {
+        if (active) setAppVersion(version);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const formRef = useRef<FormState>(emptyForm);
   const debounceRef = useRef<number | null>(null);
@@ -512,7 +531,7 @@ export function SettingsApp() {
   async function onOpenNotes() {
     setError(null);
     try {
-      await openAlphaNotes();
+      await openReleaseNotes();
     } catch (notesError) {
       setError(messageOf(notesError));
     }
@@ -622,23 +641,27 @@ export function SettingsApp() {
         <div
           data-tauri-drag-region
           className={cn(
-            "flex h-[var(--titlebar-height)] shrink-0 items-center gap-2 select-none",
+            "flex h-[var(--titlebar-height)] shrink-0 items-center gap-1.5 select-none",
             mac ? "pl-[78px] pr-3" : "px-4",
           )}
         >
-          <span
+          <img
+            src={asideLogo}
+            alt=""
             aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-brand shadow-[0_0_8px_var(--brand)]"
+            draggable={false}
+            data-tauri-drag-region
+            className="size-6 shrink-0 select-none [filter:drop-shadow(0_1px_1.5px_rgba(0,0,0,0.1))] dark:[filter:drop-shadow(0_0_0.6px_rgba(255,255,255,0.35))_drop-shadow(0_2px_6px_rgba(0,0,0,0.5))]"
           />
           <span
             data-tauri-drag-region
-            className="text-[0.8125rem] font-semibold tracking-[0.01em] text-sidebar-foreground"
+            className="text-[0.875rem] font-semibold tracking-[-0.01em] text-sidebar-foreground"
           >
             Aside
           </span>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-2.5 pt-1 pb-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-2.5 pt-3 pb-3">
           {NAV_GROUPS.map((group, groupIndex) => (
             <div key={group.label ?? `group-${groupIndex}`} className="space-y-0.5">
               {group.label ? (
@@ -677,8 +700,17 @@ export function SettingsApp() {
           ))}
         </div>
 
-        <div className="flex items-center px-4 py-3 text-[0.6875rem] text-muted-foreground/75">
-          <span className="tabular-nums">v0.1.0</span>
+        <div className="flex items-center px-5 py-3 text-[0.6875rem] text-muted-foreground/75">
+          {appVersion ? (
+            <button
+              type="button"
+              onClick={() => onSelectPage("about")}
+              className="cursor-pointer tabular-nums transition-colors outline-none hover:text-sidebar-foreground focus-visible:underline"
+              title="About Aside"
+            >
+              v{appVersion}
+            </button>
+          ) : null}
         </div>
       </nav>
 
@@ -694,10 +726,7 @@ export function SettingsApp() {
                   description="Choose how Aside looks, preview the Stage, and manage startup."
                 />
 
-                <SettingsCard
-                  title="Appearance"
-                  description="Theme applies to both Settings and the Stage dialogue bubble."
-                >
+                <SettingsCard title="Appearance">
                   <SettingsRow
                     title="Theme"
                     description="Follow your computer's appearance, or lock Light or Dark."
@@ -738,7 +767,7 @@ export function SettingsApp() {
                 <SettingsCard title="Startup">
                   <SettingsRow
                     title="Start hidden"
-                    description="Launch quietly into the system tray without opening Settings."
+                    description="Launch quietly into the system tray on startup without opening Settings."
                     control={
                       <Switch
                         aria-label="Start hidden"
@@ -789,8 +818,8 @@ export function SettingsApp() {
                       }
                     />
                     <SettingsRow
-                      title="Alpha notes"
-                      description="Read what is included in this build and what is still evolving."
+                      title="Release notes"
+                      description="Open the GitHub release notes for this version in your browser."
                       control={
                         <Button
                           size="xs"
@@ -1341,6 +1370,20 @@ export function SettingsApp() {
                 />
                 <CliSetupSection onNotice={setNotice} onError={setError} />
                 <SkillSection onNotice={setNotice} onError={setError} />
+              </>
+            ) : null}
+
+            {page === "about" ? (
+              <>
+                <PageHeader
+                  title="About"
+                  description="Version details, project links, license, and credits."
+                />
+                <AboutSection
+                  appVersion={appVersion}
+                  onNotice={setNotice}
+                  onError={setError}
+                />
               </>
             ) : null}
 

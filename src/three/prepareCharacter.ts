@@ -3,8 +3,7 @@ import { Mesh, type Material, type Object3D } from "three";
 export function isAppearancePropName(name: string): boolean {
   const normalized = name.toLowerCase();
   return (
-    normalized.includes("spider_wp") ||
-    normalized.includes("nico_wp") ||
+    normalized.includes("_wp") ||
     normalized.includes("skill") ||
     normalized.includes("web02") ||
     normalized.includes("_web")

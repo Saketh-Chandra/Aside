@@ -20,7 +20,6 @@ pub struct TrayHandles {
     pub snooze: MenuItem<Wry>,
     pub send_away: MenuItem<Wry>,
     pub character_fox: Option<CheckMenuItem<Wry>>,
-    pub character_spider_man: Option<CheckMenuItem<Wry>>,
 }
 
 pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
@@ -56,19 +55,6 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
     } else {
         None
     };
-    let character_spider_man = if cfg!(debug_assertions) {
-        Some(CheckMenuItem::with_id(
-            app,
-            "character-spider-man",
-            "Spider-Man",
-            true,
-            false,
-            None::<&str>,
-        )?)
-    } else {
-        None
-    };
-
     let debug_menu = if cfg!(debug_assertions) {
         let test_random = MenuItem::with_id(
             app,
@@ -77,15 +63,13 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
             true,
             None::<&str>,
         )?;
-        let character_menu = if let (Some(fox), Some(spider)) =
-            (character_fox.as_ref(), character_spider_man.as_ref())
-        {
+        let character_menu = if let Some(fox) = character_fox.as_ref() {
             Some(Submenu::with_id_and_items(
                 app,
                 "character",
                 "Character",
                 true,
-                &[fox as &dyn IsMenuItem<Wry>, spider as &dyn IsMenuItem<Wry>],
+                &[fox as &dyn IsMenuItem<Wry>],
             )?)
         } else {
             None
@@ -127,37 +111,49 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
 
     let menu = Menu::with_items(app, &items)?;
 
-    let icon = app
-        .default_window_icon()
-        .expect("bundled window icon")
-        .clone();
+    let tray_icon = {
+        #[cfg(target_os = "macos")]
+        let builder = TrayIconBuilder::with_id("aside-tray")
+            .icon(tauri::include_image!("icons/tray-template.png"))
+            .icon_as_template(true);
 
-    let tray_icon = TrayIconBuilder::with_id("aside-tray")
-        .icon(icon)
-        .tooltip("Aside — Work ready")
-        .menu(&menu)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "start-pause" => crate::on_start_pause(app),
-            "reset" => crate::reset_timer(app),
-            "snooze" => crate::on_snooze_toggle(app),
-            "test-appearance" => {
-                let _ = crate::start_appearance(app, crate::pomodoro::TRIGGER_TRAY_TEST);
-            }
-            "test-random" => {
-                let _ = crate::start_appearance(app, crate::random::TRIGGER_RANDOM);
-            }
-            "character-fox" => {
-                crate::set_debug_character(app, crate::appearance::TEST_CHARACTER_ID)
-            }
-            "character-spider-man" => {
-                crate::set_debug_character(app, crate::appearance::DEV_CHARACTER_ID)
-            }
-            "send-away" => crate::send_away(app),
-            "settings" => crate::open_settings(app),
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .build(app)?;
+        #[cfg(target_os = "windows")]
+        let builder = {
+            let icon = if windows_taskbar_uses_light_theme() {
+                tauri::include_image!("icons/tray-light.png")
+            } else {
+                tauri::include_image!("icons/tray-dark.png")
+            };
+            TrayIconBuilder::with_id("aside-tray").icon(icon)
+        };
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let builder = TrayIconBuilder::with_id("aside-tray")
+            .icon(tauri::include_image!("icons/tray-dark.png"));
+
+        builder
+    }
+    .tooltip("Aside - Work ready")
+    .menu(&menu)
+    .on_menu_event(|app, event| match event.id().as_ref() {
+        "start-pause" => crate::on_start_pause(app),
+        "reset" => crate::reset_timer(app),
+        "snooze" => crate::on_snooze_toggle(app),
+        "test-appearance" => {
+            let _ = crate::start_appearance(app, crate::pomodoro::TRIGGER_TRAY_TEST);
+        }
+        "test-random" => {
+            let _ = crate::start_appearance(app, crate::random::TRIGGER_RANDOM);
+        }
+        "character-fox" => {
+            crate::set_debug_character(app, crate::appearance::TEST_CHARACTER_ID)
+        }
+        "send-away" => crate::send_away(app),
+        "settings" => crate::open_settings(app),
+        "quit" => app.exit(0),
+        _ => {}
+    })
+    .build(app)?;
 
     Ok(TrayHandles {
         icon: tray_icon,
@@ -167,7 +163,6 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
         snooze,
         send_away,
         character_fox,
-        character_spider_man,
     })
 }
 
@@ -202,7 +197,7 @@ pub fn refresh_tray(app: &AppHandle) {
     let _ = tray.snooze.set_text(&snooze_text);
     let _ = tray
         .icon
-        .set_tooltip(Some(&format!("Aside — {}", snapshot.label)));
+        .set_tooltip(Some(&format!("Aside - {}", snapshot.label)));
 }
 
 pub fn sync_character_checks(app: &AppHandle, selected_id: &str) {
@@ -214,7 +209,29 @@ pub fn sync_character_checks(app: &AppHandle, selected_id: &str) {
     if let Some(fox) = tray.character_fox.as_ref() {
         let _ = fox.set_checked(selected_id == crate::appearance::TEST_CHARACTER_ID);
     }
-    if let Some(spider) = tray.character_spider_man.as_ref() {
-        let _ = spider.set_checked(selected_id == crate::appearance::DEV_CHARACTER_ID);
-    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_taskbar_uses_light_theme() -> bool {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+
+    let subkey: Vec<u16> =
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
+            .encode_utf16()
+            .collect();
+    let value: Vec<u16> = "SystemUsesLightTheme\0".encode_utf16().collect();
+    let mut data: u32 = 0;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut data as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    status == 0 && data != 0
 }

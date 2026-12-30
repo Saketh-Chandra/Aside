@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   BUILTIN_PACKAGE_ID,
-  DEVELOPMENT_PACKAGE_ID,
+  FOX_PACKAGE_ID,
   isLoadablePackage,
   manifestFromPreview,
   manifestFromResolved,
@@ -16,12 +16,11 @@ describe("loadable packages", () => {
     expect(isLoadablePackage("unknown")).toBe(false);
   });
 
-  test("Fox and Spider-Man are only loadable when development Packages are enabled", () => {
+  test("Fox is only loadable when development Packages are enabled", () => {
     const debug =
       import.meta.env.DEV === true ||
       import.meta.env.TAURI_ENV_DEBUG === "true";
-    expect(isLoadablePackage("fox")).toBe(debug);
-    expect(isLoadablePackage(DEVELOPMENT_PACKAGE_ID)).toBe(debug);
+    expect(isLoadablePackage(FOX_PACKAGE_ID)).toBe(debug);
   });
 
   test("a preview manifest uses the form Clips and the model url", () => {
@@ -55,11 +54,11 @@ describe("loadable packages", () => {
       },
       "asset://local/pebble.glb",
     );
-    expect(manifest.format).toBe(3);
+    expect(manifest.format).toBe(1);
     expect(manifest.plays).toEqual({ talk: 2, walk: 1, idle: 1 });
   });
 
-  test("default preview counts stay format 1", () => {
+  test("default preview counts write talk and walk plays", () => {
     const manifest = manifestFromPreview(
       {
         displayName: "Pebble",
@@ -73,10 +72,10 @@ describe("loadable packages", () => {
       "asset://local/pebble.glb",
     );
     expect(manifest.format).toBe(1);
-    expect(manifest.plays).toBeUndefined();
+    expect(manifest.plays).toEqual({ talk: 1, walk: 1 });
   });
 
-  test("an imported format 4 Package keeps water and takeBreak", () => {
+  test("an imported Package keeps water and takeBreak", () => {
     const manifest = manifestFromResolved({
       id: "ripple",
       displayName: "Ripple",
@@ -84,7 +83,7 @@ describe("loadable packages", () => {
       model: "character.glb",
       modelPath: "C:\\Aside\\ripple\\character.glb",
       bundled: false,
-      format: 4,
+      format: 1,
       visit: ["in-place"],
       animations: { idle: "idle", talk: "idle" },
       plays: { talk: 1 },
@@ -93,7 +92,7 @@ describe("loadable packages", () => {
         takeBreak: "You've been at this a while. Step away.",
       },
     });
-    expect(manifest.format).toBe(4);
+    expect(manifest.format).toBe(1);
     expect(manifest.dialogue.water).toEqual(["There's water if you want it."]);
     expect(manifest.dialogue.takeBreak).toEqual([
       "You've been at this a while. Step away.",

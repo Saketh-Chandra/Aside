@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & upload (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            args: --bundles nsis
+          - platform: macos-aarch64
+            os: macos-latest
+            args: --target aarch64-apple-darwin
+          - platform: macos-x64
+            os: macos-latest
+            args: --target x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-x64' && 'x86_64-apple-darwin' || matrix.platform == 'macos-aarch64' && 'aarch64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun test
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Build and attach to draft GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: bun tauri
+          tagName: v__VERSION__
+          releaseName: Aside v__VERSION__
+          releaseBody: |
+            Unsigned pre-release build for **Windows** and **macOS**.
+
+            ### First launch notes
+            - **Windows (SmartScreen):** Choose **More info** → **Run anyway**. The installer adds `aside` to your user `PATH`.
+            - **macOS (Gatekeeper):** Control-click `Aside.app`, choose **Open**, then **Open** again (or allow in **System Settings → Privacy & Security**).
+
+            See `CHANGELOG.md` for full release notes and the manual QA checklist.
+          releaseDraft: true
+          prerelease: true
+          includeUpdaterJson: false
+          args: ${{ matrix.args }}

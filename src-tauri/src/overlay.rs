@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn stage_right_shrinks_an_outer_size_larger_than_the_work_area() {
         // Clamping the origin to the top-left leaves the right side of the
-        // canvas — where the Character stands — off the work area.
+        // canvas (where the Character stands) off the work area.
         let work = WorkArea {
             x: 10,
             y: 20,

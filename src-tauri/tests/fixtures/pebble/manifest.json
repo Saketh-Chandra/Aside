@@ -11,10 +11,13 @@
     "idle": "idle",
     "talk": "idle"
   },
+  "plays": {
+    "talk": 1
+  },
   "dialogue": {
-    "testAppearance": "Pebble. Staying put.",
-    "workComplete": "Work's done. The stone didn't move.",
-    "breakComplete": "Break's over. Still here.",
-    "aside": "A short look. That's the visit."
+    "testAppearance": ["Pebble. Staying put."],
+    "workComplete": ["Work's done. The stone didn't move."],
+    "breakComplete": ["Break's over. Still here."],
+    "aside": ["A short look. That's the visit."]
   }
 }

@@ -1,8 +1,8 @@
 {
-  "format": 2,
+  "format": 1,
   "id": "scout",
   "displayName": "Scout",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Aside",
   "description": "An original checker robot who looks in, names the break, and leaves.",
   "model": "character.glb",
@@ -12,10 +12,16 @@
     "walk": "walk",
     "talk": "talk"
   },
+  "plays": {
+    "talk": 1,
+    "walk": 1
+  },
   "dialogue": {
     "testAppearance": ["Checking the edge. That's the visit.", "Edge is clear. That's enough."],
     "workComplete": ["Work interval's done. Take the break.", "Work's finished. The break is yours."],
     "breakComplete": ["Break's over. Back to it.", "Break's done. Back you go."],
-    "aside": ["A short look-in. The break still counts.", "Just the edge. Then I'm gone."]
+    "aside": ["A short look-in. The break still counts.", "Just the edge. Then I'm gone."],
+    "water": ["Water check. Take a sip.", "Quick check. Drink some water.", "Edge is clear. Grab a glass of water."],
+    "takeBreak": ["Desk check. Stand up for a minute.", "You've been here a while. Walk it off.", "Step away from the screen. I'll wait."]
   }
 }

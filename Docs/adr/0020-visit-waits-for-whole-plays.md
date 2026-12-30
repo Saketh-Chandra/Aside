@@ -13,7 +13,7 @@ The idle Clip is the rest at that spot, not the Idle phase. Its count is optiona
 
 The counts belong to the Character. Manifest Format `3` records them. Format `1` and Format `2` stay valid and mean entrance 1, talk 1, and idle unset. Format `3` keeps Format `2`'s Dialogue lists. Saving a play count does not drop sentences. Test Appearance plays the counts on the form and does not write the Package. The Built-in Character has no Edit control, so it stays on the Format `1` defaults. Send away still stops whichever Clip is playing and returns to the Idle phase.
 
-This decision is built. The counts are [Manifest Format 3](../CHARACTER_PACKAGE_FORMAT_3.md).
+This decision is built. The counts are now part of [CHARACTER_PACKAGE_FORMAT.md](../CHARACTER_PACKAGE_FORMAT.md) (originally introduced as Format `3` before pre-beta consolidation).
 
 ## Rejected
 
@@ -29,5 +29,5 @@ This decision is built. The counts are [Manifest Format 3](../CHARACTER_PACKAGE_
 - Built. A visit step waits for whole Plays. The 1.2s, 2.2s, and 1.0s clocks are gone.
 - Format `1` and Format `2` Packages do not gain an idle hold. At 1 Play their slides and line take the Clip's own length. Scout's walk Clip is 1.333s and the talk Clip is 1.458s, so a walk-on visit is 4.125s. The line no longer stays up by holding the last frame until 2.2s. Fox's slides become one Play of the 0.708s walk Clip, and the line runs the full talk Clip.
 - An author who sets idle to 1 adds that Clip's length as a rest before the line. With idle unset, walk-on is the entrance Clip, the talk Clip, and the entrance Clip again.
-- The Format `3` document is [CHARACTER_PACKAGE_FORMAT_3.md](../CHARACTER_PACKAGE_FORMAT_3.md).
+- The consolidated contract is [CHARACTER_PACKAGE_FORMAT.md](../CHARACTER_PACKAGE_FORMAT.md).
 - Chains of Scenes stay later, as in [ADR 0018](0018-settings-authored-package-and-line-catalog.md).

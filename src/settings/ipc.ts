@@ -346,8 +346,19 @@ export function exportDiagnosticLog(): Promise<string> {
   return invoke("export_diagnostic_log");
 }
 
-export function openAlphaNotes() {
-  return invoke("open_alpha_notes");
+export function openReleaseNotes() {
+  return invoke("open_release_notes");
+}
+
+export type AboutLinkKind =
+  | "repository"
+  | "issues"
+  | "security"
+  | "license"
+  | "release_notes";
+
+export function openAboutLink(kind: AboutLinkKind) {
+  return invoke("open_about_link", { kind });
 }
 
 const autostartStatusSchema = z.object({

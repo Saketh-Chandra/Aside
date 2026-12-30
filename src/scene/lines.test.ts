@@ -17,6 +17,7 @@ const quiet = packageFromData(
     model: "character.glb",
     visit: ["in-place"],
     animations: { idle: "Idle", talk: "Idle" },
+    plays: { talk: 1 },
   },
   "quiet-bot",
   "/characters/quiet-bot/character.glb",
@@ -24,13 +25,14 @@ const quiet = packageFromData(
 
 const voiced = packageFromData(
   {
-    format: 2,
+    format: 1,
     id: "voiced-bot",
     displayName: "Voiced Bot",
     version: "0.1.0",
     model: "character.glb",
     visit: ["in-place"],
     animations: { idle: "Idle", talk: "Idle" },
+    plays: { talk: 1 },
     dialogue: {
       workComplete: ["Ordinary one.", "Ordinary two."],
       aside: { lines: ["Own aside."] },

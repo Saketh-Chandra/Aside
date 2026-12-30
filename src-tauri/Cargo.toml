@@ -1,8 +1,13 @@
 [package]
 name = "aside"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+version = "1.0.0-beta.1"
+description = "A 3D character steps onto your screen to remind you to drink water, stand up, and walk away from your desk. Then it leaves."
+authors = ["Saketh Chandra"]
+license = "BSD-3-Clause"
+repository = "https://github.com/Saketh-Chandra/Aside"
+homepage = "https://github.com/Saketh-Chandra/Aside"
+readme = "../README.md"
+publish = false
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -30,6 +35,7 @@ rand = "0.8"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_Registry",
     "Win32_System_SystemInformation",
 ] }
 

@@ -40,6 +40,11 @@ fn current_status() -> AutostartStatus {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn format_windows_run_entry(exe: &std::path::Path) -> String {
+    format!("\"{}\" --autostart", exe.display())
+}
+
 #[cfg(target_os = "windows")]
 fn apply_enabled(enabled: bool) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
@@ -50,7 +55,7 @@ fn apply_enabled(enabled: bool) -> Result<(), String> {
     if enabled {
         let exe = std::env::current_exe()
             .map_err(|error| format!("Could not find the Aside executable: {error}"))?;
-        let data = format!("\"{}\"", exe.display());
+        let data = format_windows_run_entry(&exe);
         let output = Command::new("reg")
             .args(["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &data, "/f"])
             .creation_flags(CREATE_NO_WINDOW)
@@ -181,6 +186,7 @@ fn format_launch_agent_plist(label: &str, exe_path: &str) -> String {
   <key>ProgramArguments</key>
   <array>
     <string>{exe}</string>
+    <string>--autostart</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -202,7 +208,14 @@ mod tests {
         );
         assert!(plist.contains("<string>com.saketh-chandra.aside</string>"));
         assert!(plist.contains("A&amp;B &lt;Aside&gt;.app"));
+        assert!(plist.contains("<string>--autostart</string>"));
         assert!(plist.contains("<key>RunAtLoad</key>"));
         assert!(plist.contains("<true/>"));
+    }
+
+    #[test]
+    fn windows_run_entry_passes_autostart_flag() {
+        let entry = format_windows_run_entry(std::path::Path::new(r"C:\Program Files\Aside\aside.exe"));
+        assert_eq!(entry, r#""C:\Program Files\Aside\aside.exe" --autostart"#);
     }
 }

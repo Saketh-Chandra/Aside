@@ -10,9 +10,19 @@ const scout = packageFromData(
   await Bun.file("public/characters/scout/manifest.json").json(),
   "scout",
 );
-const spider = packageFromData(
-  await Bun.file("public/characters/spider-man/manifest.json").json(),
-  "spider-man",
+const customBot = packageFromData(
+  {
+    format: 1,
+    id: "custom-bot",
+    displayName: "Custom Bot",
+    version: "0.1.0",
+    model: "character.glb",
+    visit: ["walk-on"],
+    animations: { idle: "Idle", walk: "Walk", talk: "Talk" },
+    plays: { talk: 1, walk: 1 },
+    dialogue: { testAppearance: ["Checking the edge."] },
+  },
+  "custom-bot",
 );
 
 describe("sceneFor", () => {
@@ -33,9 +43,9 @@ describe("sceneFor", () => {
       ),
     ).toBe(true);
 
-    const spiderScene = sceneFor("tray.test", spider, "right");
+    const customScene = sceneFor("tray.test", customBot, "right");
     expect(
-      spiderScene.some(
+      customScene.some(
         (action) =>
           action.type === "speak" && action.text === "Checking the edge.",
       ),
@@ -53,7 +63,7 @@ describe("sceneFor", () => {
 
   test("uses a Scene default when the Package omits a line", () => {
     expect(lineFor(fox, "aside")).toBe("Just a little aside.");
-    expect(lineFor(spider, "workComplete")).toBe(
+    expect(lineFor(customBot, "workComplete")).toBe(
       "Work is done. Time for a break.",
     );
   });
@@ -108,7 +118,7 @@ describe("sceneFor", () => {
   test("each Personal reminder beat uses the Character's full talk Play count", () => {
     const paced = packageFromData(
       {
-        format: 3,
+        format: 1,
         id: "paced-bot",
         displayName: "Paced Bot",
         version: "0.1.0",
@@ -169,7 +179,7 @@ describe("sceneFor", () => {
     ]);
   });
 
-  test("a format 1 visit lands on one idle frame and speaks for one Play", () => {
+  test("a visit with default plays lands on one idle frame and speaks for one Play", () => {
     expect(sceneFor("tray.test", fox, "right").map((action) => action.type)).toEqual([
       "enter",
       "land",
@@ -190,7 +200,8 @@ describe("sceneFor", () => {
         model: "character.glb",
         visit: ["in-place"],
         animations: { idle: "Idle", talk: "Talk" },
-        dialogue: { testAppearance: "I am already here." },
+        plays: { talk: 1 },
+        dialogue: { testAppearance: ["I am already here."] },
       },
       "still-bot",
       "/characters/still-bot/character.glb",
@@ -202,10 +213,10 @@ describe("sceneFor", () => {
     ]);
   });
 
-  test("format 3 waits for the recorded Plays and keeps one line for the whole talk step", () => {
+  test("waits for the recorded Plays and keeps one line for the whole talk step", () => {
     const paced = packageFromData(
       {
-        format: 3,
+        format: 1,
         id: "paced-bot",
         displayName: "Paced Bot",
         version: "0.1.0",
@@ -229,7 +240,7 @@ describe("sceneFor", () => {
   test("an in-place visit ignores the entrance count", () => {
     const still = packageFromData(
       {
-        format: 3,
+        format: 1,
         id: "still-paced",
         displayName: "Still Paced",
         version: "0.1.0",

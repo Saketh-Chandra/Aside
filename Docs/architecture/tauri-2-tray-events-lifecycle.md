@@ -346,7 +346,7 @@ struct AppearanceStart<'a> {
 
 app.emit_to("main", "appearance://start", AppearanceStart {
     appearance_id: "test-1",
-    character_id: "dev-spiderman",
+    character_id: "scout",
 })?;
 ```
 

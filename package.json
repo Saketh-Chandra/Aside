@@ -1,7 +1,20 @@
 {
   "name": "aside",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0-beta.1",
+  "description": "A 3D character steps onto your screen to remind you to drink water, stand up, and walk away from your desk. Then it leaves.",
+  "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Saketh-Chandra/Aside.git"
+  },
+  "homepage": "https://github.com/Saketh-Chandra/Aside#readme",
+  "bugs": {
+    "url": "https://github.com/Saketh-Chandra/Aside/issues"
+  },
+  "engines": {
+    "bun": ">=1.4.4"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

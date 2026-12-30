@@ -67,8 +67,8 @@ export function CharacterPreview3D({
 
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 40);
-        camera.position.set(0, 1.12, 4.35);
-        camera.lookAt(0, 1.0, 0);
+        camera.position.set(0, 1.15, 4.9);
+        camera.lookAt(0, 1.06, 0);
 
         scene.add(new THREE.HemisphereLight(0xf6f8ff, 0x5c6478, 1.9));
         const keyLight = new THREE.DirectionalLight(0xffffff, 2.35);

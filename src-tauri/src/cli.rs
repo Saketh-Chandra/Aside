@@ -50,14 +50,16 @@ impl UsageError {
 pub struct Invocation {
     pub json: bool,
     pub no_onboarding: bool,
+    pub autostart: bool,
     pub request: Result<Request, UsageError>,
 }
 
-/// `--json`, `--help`, `--version`, and `--no-onboarding` count anywhere on
-/// the line, so a sentence or path cannot be one of those words.
+/// `--json`, `--help`, `--version`, `--no-onboarding`, and `--autostart` count
+/// anywhere on the line, so a sentence or path cannot be one of those words.
 pub fn parse_invocation(args: &[String]) -> Invocation {
     let mut json = false;
     let mut no_onboarding = false;
+    let mut autostart = false;
     let mut help = false;
     let mut version = false;
     let mut rest = Vec::new();
@@ -65,6 +67,7 @@ pub fn parse_invocation(args: &[String]) -> Invocation {
         match arg.as_str() {
             "--json" => json = true,
             "--no-onboarding" => no_onboarding = true,
+            "--autostart" => autostart = true,
             "--help" | "-h" => help = true,
             "--version" => version = true,
             _ => rest.push(arg.clone()),
@@ -95,6 +98,7 @@ pub fn parse_invocation(args: &[String]) -> Invocation {
     Invocation {
         json,
         no_onboarding,
+        autostart,
         request,
     }
 }
@@ -1769,6 +1773,18 @@ mod tests {
         assert_eq!(first.request, last.request);
         assert!(!invoke(&["select", "pebble"]).json);
         assert_eq!(invoke(&["--json"]).request, Ok(Request::Launch));
+    }
+
+    #[test]
+    fn autostart_flag_keeps_launch_request() {
+        let parsed = invoke(&["--autostart"]);
+        assert!(parsed.autostart);
+        assert!(!parsed.no_onboarding);
+        assert_eq!(parsed.request, Ok(Request::Launch));
+        let plain = invoke(&[]);
+        assert!(!plain.autostart);
+        assert!(!plain.no_onboarding);
+        assert_eq!(plain.request, Ok(Request::Launch));
     }
 
     #[test]

@@ -314,7 +314,7 @@ export function AuthorCharacter({
           {packageId ? (
             <p className={`text-[0.6875rem] ${reserved ? "text-destructive" : "text-muted-foreground"}`}>
               {reserved
-                ? `"${packageId}" is reserved. Spider-Man is reserved. Spider-Man No Way Home is a different Character.`
+                ? `"${packageId}" is reserved. Scout is reserved. Scout MK II is a different Character.`
                 : samePackage
                   ? `Package ID: ${packageId}`
                   : editing

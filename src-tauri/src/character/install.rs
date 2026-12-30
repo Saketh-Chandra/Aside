@@ -172,7 +172,7 @@ mod tests {
         fs::write(
             dir.join(MANIFEST_FILE),
             format!(
-                r#"{{"format":1,"id":"{id}","displayName":"{id}","version":"{version}","model":"character.glb","visit":["walk-on"],"animations":{{"idle":"Idle","walk":"Idle","talk":"Idle"}}}}"#
+                r#"{{"format":1,"id":"{id}","displayName":"{id}","version":"{version}","model":"character.glb","visit":["walk-on"],"animations":{{"idle":"Idle","walk":"Idle","talk":"Idle"}},"plays":{{"talk":1,"walk":1}}}}"#
             ),
         )
         .unwrap();

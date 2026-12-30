@@ -40,7 +40,7 @@ function writeCachedThumbnail(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    // Storage full or restricted — fail silently and keep runtime fast.
+    // Storage full or restricted; fail silently and keep runtime fast.
   }
 }
 
@@ -211,7 +211,7 @@ async function drainQueue(): Promise<void> {
       }
     }
   } catch {
-    // WebGL unavailable — notify waiting listeners cleanly.
+    // WebGL unavailable; notify waiting listeners cleanly.
     for (const [, job] of jobs) {
       for (const listener of job.listeners) {
         listener(null);
@@ -312,7 +312,7 @@ async function renderSingleThumbnail(
     camera.position.set(0, focusHeight + posedSize.y * 0.04, distance);
     camera.lookAt(0, focusHeight, 0);
 
-    // Single frame only — zero animation loop.
+    // Single frame only; zero animation loop.
     renderer.render(scene, camera);
     mixer?.stopAllAction();
 

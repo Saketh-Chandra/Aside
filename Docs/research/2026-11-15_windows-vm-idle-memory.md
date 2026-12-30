@@ -1,7 +1,7 @@
 # Windows 11 VM idle memory — unsigned Aside 0.1.0
 
 **Date:** 2026-11-15  
-**Machine:** clean Windows 11 VM, `saketh@192.168.119.131`  
+**Machine:** clean Windows 11 VM  
 **Question:** On an unsigned install, is the hidden Appearance surface small enough that keeping it for the life of the tray is acceptable?
 
 **Answer:** No. Before any visit, the WebView processes for this app held **335.1 MB** working set (**121.4 MB** private). `aside.exe` held **26 MB** working set (**4.6 MB** private). CPU over the next second was **0.016s**. [ADR 0019](../adr/0019-release-appearance-surface-at-idle.md) stays accepted and unbuilt.
@@ -28,7 +28,7 @@ The tray icon was on the console desktop. An automation click found an element n
 | Desktop | `explorer.exe` in console session 1 |
 | WebView2 Runtime | 155.0.4283.62, already installed |
 | Installer | `aside_0.1.0_x64-setup.exe`, 2,827,778 bytes, built 2026-10-21 22:13 on the dev machine |
-| Install | Silent NSIS install. Binary: `C:\Users\Saketh\AppData\Local\aside\aside.exe` |
+| Install | Silent NSIS install. Binary: `%LOCALAPPDATA%\aside\aside.exe` |
 | How it was started | One-shot scheduled task with `/IT`, so the process joined console session 1 |
 | Prior Aside install | None. This VM had not had a dev build. |
 

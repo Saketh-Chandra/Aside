@@ -38,7 +38,7 @@ Every Trigger, not only Reminders, gets a Visit outcome: Presented, Missed, Drop
 
 - Watching a video or sitting in a meeting without typing counts as Away. A long video counts as a break.
 - The macOS call is expected to need no permission prompt. A real Mac has to confirm that before the Mac build ships. If it needs one, the Mac runs both Reminders on the clock only.
-- A visit held while Away plays shortly after the person returns. Its surface cannot be prepared ahead, so it starts cold within the 2-second budget, the case in [2026-12-16_01-15_cold-appearance-miss.md](../handoff/2026-12-16_01-15_cold-appearance-miss.md).
-- Recent visits is new local data. `Docs/ALPHA.md` names it in the privacy note, along with the input-time read.
+- A visit held while Away plays shortly after the person returns. Its surface cannot be prepared ahead, so it starts cold within the 2-second budget, the open cold-start case noted in [ADR 0019](0019-release-appearance-surface-at-idle.md).
+- Recent visits is new local data. The [README privacy note](../../README.md#privacy-and-local-data) names it, along with the input-time read.
 - `random-state.json` and the Random schedule's tests are untouched by this slice.
 - Custom reminders, the Random schedule's move onto the base, and a Trigger for "an app asked for a visit" are later decisions.

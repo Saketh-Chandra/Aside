@@ -1,26 +1,24 @@
 # Third-party assets
 
-Record source, creator, license, attribution, and the date the license
-was last verified. Development-only assets are not part of the runtime’s
-required ship set.
+Record source, creator, license, attribution, and the date the license was last verified. Development-only assets are not part of the runtime's shipped build.
 
-## Scout — Aside original
+## Scout (Aside original)
 
 - **Path:** `public/characters/scout/character.glb`
-- **Role:** Built-in Package Character
-- **Source:** `blender/scout.blend` (Blender 5.2)
-- **Credits:** Aside-owned original mesh, rig, and idle / walk / talk Clips
+- **Role:** Built-in Character
+- **Source:** `blender/scout.blend` (Scout Clean Matte, exported with Khronos glTF Blender I/O v5.3.43)
+- **Credits:** Aside-owned original mesh, rig, materials, and Clips (`idle`, `walk`, `talk`, plus unused `leave`, `look_side`, `look_up`, `walk_2`)
 - **License files:** `public/characters/scout/LICENSE.md` and `blender/LICENSE.md`
 - **Package:** `public/characters/scout/`
-- **Verified:** 2026-09-29
-- **Distribution:** Ships with Aside. No third-party mesh.
+- **Verified:** 2026-12-29
+- **Distribution:** Ships with Aside. No third-party mesh. Contains one embedded roughness texture (`Scout_Roughness`).
 
 Rubber Ducky was a superseded prototype Built-in Character and is not shipped.
 
 ## Fox — Khronos glTF sample
 
 - **Path:** `public/characters/fox/Fox.glb`
-- **Role:** Development-only Package Character (debug fixture)
+- **Role:** Development-only Character Package (debug fixture; stripped from production builds in `vite.config.ts`)
 - **Source:** https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox
 - **Credits:**
   - Model: © 2014, PixelMannen — CC0 1.0 Universal
@@ -29,19 +27,32 @@ Rubber Ducky was a superseded prototype Built-in Character and is not shipped.
 - **License files:** `public/characters/fox/LICENSE.md`
 - **Package:** `public/characters/fox/`
 - **Verified:** 2026-09-06
-- **Distribution:** Debug/dev only. Attribution remains in-tree.
+- **Distribution:** Dev/test only today. CC BY 4.0 allows modification and redistribution with attribution and a summary of changes if bundled in a future release.
 
-## Spider-Man — Brand New Day (development only)
+## UI fonts and icons
 
-- **Path:** `Docs/asserts/spider-man_brand_new_day.glb`, `Docs/asserts/spider-man_brand_new_day_1k.glb`, and `Docs/asserts/spider-man_brand_new_day_mff.glb`
-- **Role:** Development-only Package Character; not a required runtime asset. The MFF GLB is copied into `public/characters/spider-man/character.glb` during debug/dev and is not shipped.
-- **Package:** `public/characters/spider-man/`
-- **Presentation:** Manifest `rotateZDeg: 180` (Sketchfab FBX Z-up). Extra web/skill meshes are props, not the Character. Standing orientation is **still wrong** after that number (2026-09-07); accepted leftover on this debug-only Package.
-- **Dev crash:** Do not let Tailwind/Vite scan `Docs/asserts/*.glb`. `src/App.css` uses `@import "tailwindcss" source("../src")`. If `bun tauri dev` dies with a ~32GB allocation while Aside stays in Task Manager, Vite crashed; kill leftover `aside.exe` before restarting.
-- **Credits:**
-  - Brand New Day / 1k: [Eskze on Sketchfab](https://skfb.ly/pMnX8) — CC BY 4.0
-  - MFF: [Kabiidev on Sketchfab](https://skfb.ly/pNqRV) — CC BY 4.0
-- **License files:** `Docs/asserts/License`
-- **Character / trademark:** Marvel character rights are **not** established by the model-level CC BY license
-- **Verified:** 2026-09-06
-- **Distribution:** Do not ship in Aside builds unless character and trademark rights are separately verified
+### Figtree Variable (`@fontsource-variable/figtree`)
+
+- **Imported from:** `src/App.css` (`@import "@fontsource-variable/figtree";`)
+- **Role:** Primary UI typeface
+- **Version:** `5.3.0`
+- **Source:** https://fontsource.org/fonts/figtree (upstream: https://github.com/erikdkennedy/figtree)
+- **Credits:** Copyright 2022 The Figtree Project Authors
+- **License:** SIL Open Font License 1.1 (`OFL-1.1`)
+- **Verified:** 2026-12-30
+- **Distribution:** Bundled into production UI builds.
+
+### Hugeicons (`@hugeicons/react` and `@hugeicons/core-free-icons`)
+
+- **Declared in:** `package.json`
+- **Role:** UI icon set (free tier only)
+- **Versions:** `@hugeicons/react` `1.1.10`, `@hugeicons/core-free-icons` `4.3.0`
+- **Source:** https://hugeicons.com (https://github.com/hugeicons/hugeicons)
+- **Credits:** Copyright (c) 2025 Hugeicons
+- **License:** MIT License (`MIT`; `LICENSE.md` ships with `@hugeicons/react`; `@hugeicons/core-free-icons` declares `"license": "MIT"` in `package.json`)
+- **Verified:** 2026-12-30
+- **Distribution:** Bundled into production UI builds.
+
+## Note on Vite / Tailwind scanning
+
+Do not let Tailwind or Vite scan large local `.glb` files. `src/App.css` uses `@import "tailwindcss" source("../src")`, and `vite.config.ts` ignores `**/*.glb` and `**/Docs/asserts/**` in the watcher.

@@ -106,7 +106,7 @@ Anti-patterns to avoid:
   - Keep a subtle `1px` outer border when unmaximized so window edges stay distinct over matching dark/light desktops.
   - Confirm drag, resize handles, and Snap/maximize behavior visually on Windows 11.
 
-> **Platform verification note:** macOS overlay titlebar inset and fullscreen behavior require real-Mac verification (track alongside the deferred items in [2026-12-28_01-48_macos-platform-checks.md](handoff/2026-12-28_01-48_macos-platform-checks.md)).
+> **Platform verification note:** macOS overlay titlebar inset and fullscreen behavior require real-Mac verification (tracked in local, gitignored macOS platform check notes).
 
 ---
 
@@ -220,5 +220,5 @@ Do not start product edits until Phase 1 begins intentionally. Execute in order,
 5. **Phase 5 — Visual verification & ADR 0022 unblock**
    - Windows 11 live visual check covering all 7 tabs, Light/Dark modes, frameless drag/resize/caption buttons, Reminders, Recent visits filtering, Line catalog Edit/Remove, CLI & skills, and Stage bubble contrast over light & dark wallpapers.
    - Run `cargo test`, `bun test`, `bun run build`.
-   - Keep macOS overlay titlebar/inset checks tracked in [2026-12-28_01-48_macos-platform-checks.md](handoff/2026-12-28_01-48_macos-platform-checks.md).
+   - Keep macOS overlay titlebar/inset checks tracked in local macOS platform verification notes.
    - Begin [ADR 0022 — First-run onboarding](adr/0022-first-run-onboarding.md).
