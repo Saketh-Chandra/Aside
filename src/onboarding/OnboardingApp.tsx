@@ -285,6 +285,8 @@ export function OnboardingApp() {
           breakActiveMinutes: current.breakActiveMinutes,
           awayMinutes: current.awayMinutes,
           startHidden: nextStartHidden,
+          displayMode: current.displayMode,
+          displayKey: current.displayKey,
         });
         settingsRef.current = saved;
         setSettings(saved);

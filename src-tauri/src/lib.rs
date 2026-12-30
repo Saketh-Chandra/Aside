@@ -86,6 +86,8 @@ pub(crate) struct Runtime {
     package_lock: Mutex<()>,
     visit_report: Mutex<Option<mpsc::SyncSender<VisitReport>>>,
     personal_visit_label: Mutex<Option<String>>,
+    session_display_override: Mutex<Option<String>>,
+    active_display: Mutex<Option<(Stage, overlay::DisplayInfo)>>,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -130,12 +132,141 @@ fn ensure_overlay(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     }
 }
 
+fn resolve_target_display(
+    app: &AppHandle,
+    override_selector: Option<&str>,
+) -> Result<overlay::ResolvedDisplay, String> {
+    let displays = overlay::list_displays(app).map_err(|error| error.to_string())?;
+    if let Some(selector) = override_selector {
+        let found = overlay::resolve_cli_display(&displays, selector)?;
+        return Ok(overlay::ResolvedDisplay {
+            display: found.clone(),
+            fell_back_from_missing_pin: false,
+            used_override: true,
+        });
+    }
+    let runtime = app.state::<Runtime>();
+    let settings = lock(&runtime.settings).clone();
+    let session_override = lock(&runtime.session_display_override).clone();
+    drop(runtime);
+    let cursor = if settings.display_mode == overlay::DisplayMode::Cursor {
+        overlay::cursor_physical_position(app)
+    } else {
+        None
+    };
+    overlay::select_target_display(
+        &displays,
+        settings.display_mode,
+        settings.display_key.as_deref(),
+        cursor,
+        session_override.as_deref(),
+    )
+    .ok_or_else(|| "No connected Display is available.".to_string())
+}
+
+fn ensure_active_display(app: &AppHandle, stage: Stage) -> Option<overlay::DisplayInfo> {
+    let runtime = app.state::<Runtime>();
+    let locked = lock(&runtime.active_display).clone();
+    drop(runtime);
+    if let Some((_, display)) = locked {
+        match overlay::refresh_locked_display(app, &display.key) {
+            Ok(Some(refreshed)) => {
+                if refreshed != display {
+                    let runtime = app.state::<Runtime>();
+                    *lock(&runtime.active_display) = Some((stage, refreshed.clone()));
+                }
+                return Some(refreshed);
+            }
+            Ok(None) => return None,
+            Err(error) => {
+                eprintln!("failed to refresh locked display: {error}");
+                return Some(display);
+            }
+        }
+    }
+    match resolve_target_display(app, None) {
+        Ok(resolved) => {
+            if resolved.fell_back_from_missing_pin {
+                let runtime = app.state::<Runtime>();
+                diag::append(
+                    &runtime.data_dir,
+                    "Pinned Display is disconnected; falling back temporarily to the primary Display.",
+                );
+            }
+            let runtime = app.state::<Runtime>();
+            *lock(&runtime.active_display) = Some((stage, resolved.display.clone()));
+            Some(resolved.display)
+        }
+        Err(error) => {
+            eprintln!("failed to resolve target display: {error}");
+            None
+        }
+    }
+}
+
+fn reconcile_overlay_placement(app: &AppHandle) {
+    let Some(window) = overlay_window(app) else {
+        return;
+    };
+    let Some(runtime) = app.try_state::<Runtime>() else {
+        return;
+    };
+    let locked = lock(&runtime.active_display).clone();
+    drop(runtime);
+    let Some((stage, display)) = locked else {
+        return;
+    };
+    let target = match overlay::refresh_locked_display(app, &display.key) {
+        Ok(Some(refreshed)) => {
+            if refreshed != display {
+                let runtime = app.state::<Runtime>();
+                *lock(&runtime.active_display) = Some((stage, refreshed.clone()));
+            }
+            refreshed
+        }
+        _ => display,
+    };
+    if let Err(error) = overlay::place_on_display(&window, stage, &target) {
+        eprintln!("failed to re-place overlay on display: {error}");
+    }
+}
+
+fn reconcile_active_display(app: &AppHandle) {
+    let Some(runtime) = app.try_state::<Runtime>() else {
+        return;
+    };
+    let locked = lock(&runtime.active_display).clone();
+    drop(runtime);
+    let Some((stage, locked_display)) = locked else {
+        return;
+    };
+    let Ok(Some(refreshed)) = overlay::refresh_locked_display(app, &locked_display.key) else {
+        return;
+    };
+    if refreshed.key != locked_display.key {
+        let runtime = app.state::<Runtime>();
+        *lock(&runtime.active_display) = Some((stage, refreshed.clone()));
+        diag::append(
+            &runtime.data_dir,
+            "Active Display disconnected mid-Appearance; re-placed onto the primary Display.",
+        );
+        drop(runtime);
+        if let Some(window) = overlay_window(app) {
+            if let Err(error) = overlay::place_on_display(&window, stage, &refreshed) {
+                eprintln!("failed to re-place overlay after disconnect: {error}");
+            }
+        }
+    }
+}
+
 fn show_overlay(app: &AppHandle, stage: Stage) {
     let Some(window) = overlay_window(app) else {
         return;
     };
-    if let Err(error) = overlay::place_on_stage(&window, stage) {
-        eprintln!("failed to place overlay on stage: {error}");
+    if let Some(display) = ensure_active_display(app, stage) {
+        if let Err(error) = overlay::place_on_display(&window, stage, &display) {
+            eprintln!("failed to place overlay on stage: {error}");
+        }
     }
     if let Err(error) = window.set_ignore_cursor_events(true) {
         eprintln!("failed to enable click-through: {error}");
@@ -149,6 +280,7 @@ fn release_overlay(app: &AppHandle) {
     {
         let runtime = app.state::<Runtime>();
         lock(&runtime.appearance).clear_page_ready();
+        *lock(&runtime.active_display) = None;
     }
     if let Some(window) = overlay_window(app) {
         if let Err(error) = window.destroy() {
@@ -284,6 +416,35 @@ pub(crate) fn start_appearance(app: &AppHandle, trigger: &str) -> bool {
     )
 }
 
+pub(crate) fn start_appearance_on_display(
+    app: &AppHandle,
+    trigger: &str,
+    display_override: Option<&str>,
+) -> Result<bool, String> {
+    let stage = stage_for_trigger(trigger);
+    let override_display = if let Some(selector) = display_override {
+        Some(resolve_target_display(app, Some(selector))?.display)
+    } else {
+        None
+    };
+    if let Some(display) = override_display {
+        let runtime = app.state::<Runtime>();
+        if lock(&runtime.appearance).is_idle() {
+            *lock(&runtime.active_display) = Some((stage, display));
+        }
+    }
+    let attempt = start_appearance_with_stage(
+        app,
+        trigger,
+        stage,
+        false,
+        Instant::now(),
+        None,
+        None,
+    );
+    Ok(matches!(attempt, VisitAttempt::Started))
+}
+
 fn start_appearance_at(
     app: &AppHandle,
     trigger: &str,
@@ -302,12 +463,24 @@ fn start_appearance_with_reminder(
     preview: Option<appearance::AppearancePreview>,
     reminder: Option<appearance::ReminderPayload>,
 ) -> VisitAttempt {
+    let stage = stage_for_trigger(trigger);
+    start_appearance_with_stage(app, trigger, stage, count_random, due, preview, reminder)
+}
+
+fn start_appearance_with_stage(
+    app: &AppHandle,
+    trigger: &str,
+    stage: Stage,
+    count_random: bool,
+    due: Instant,
+    preview: Option<appearance::AppearancePreview>,
+    reminder: Option<appearance::ReminderPayload>,
+) -> VisitAttempt {
     if frame_deadline_passed(due, Instant::now()) {
         record_miss(app, trigger);
         return VisitAttempt::Missed;
     }
 
-    let stage = stage_for_trigger(trigger);
     let runtime = app.state::<Runtime>();
     let character_id = if preview.is_some() {
         "preview".to_string()
@@ -846,6 +1019,7 @@ fn tick(app: &AppHandle) {
     tick_reminders(app, outcome);
     tick_random(app);
     reconcile_lead(app);
+    reconcile_active_display(app);
 }
 
 fn tick_reminders(app: &AppHandle, pomodoro_outcome: TickOutcome) {
@@ -1242,6 +1416,11 @@ fn get_settings(runtime: State<Runtime>) -> Settings {
 }
 
 #[tauri::command]
+fn get_displays(app: AppHandle) -> Result<Vec<overlay::DisplayInfo>, String> {
+    overlay::list_displays(&app).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn save_settings(input: SettingsInput, app: AppHandle) -> Result<Settings, String> {
     let settings = {
         let runtime = app.state::<Runtime>();
@@ -1334,6 +1513,7 @@ pub fn run() {
             let start_hidden = settings.start_hidden;
             let needs_onboarding = !settings.is_onboarding_complete();
             let launch_mode = control::launch_mode();
+            let launch_display_override = control::launch_display_override();
             let suppress_onboarding = matches!(launch_mode, control::LaunchMode::Background);
             let pomodoro = load_pomodoro(&data_dir);
             let random = load_random(&data_dir, &settings);
@@ -1361,6 +1541,8 @@ pub fn run() {
                 package_lock: Mutex::new(()),
                 visit_report: Mutex::new(None),
                 personal_visit_label: Mutex::new(None),
+                session_display_override: Mutex::new(launch_display_override),
+                active_display: Mutex::new(None),
             });
 
             let runtime = app.state::<Runtime>();
@@ -1407,6 +1589,7 @@ pub fn run() {
             appearance_failed,
             get_settings,
             save_settings,
+            get_displays,
             get_timer_snapshot,
             settings_ready,
             onboarding_ready,
@@ -1464,10 +1647,14 @@ pub fn run() {
                 api.prevent_close();
                 send_away(app_handle);
             }
+            ("main", WindowEvent::ScaleFactorChanged { .. }) => {
+                reconcile_overlay_placement(app_handle);
+            }
             ("main", WindowEvent::Destroyed) => {
                 if app_handle.get_webview_window("main").is_none() {
                     if let Some(runtime) = app_handle.try_state::<Runtime>() {
                         lock(&runtime.appearance).on_surface_destroyed();
+                        *lock(&runtime.active_display) = None;
                     }
                 }
             }

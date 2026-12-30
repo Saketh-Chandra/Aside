@@ -39,6 +39,7 @@ export class AppearanceRenderer {
   private playWait: PlayWait | null = null;
   private framePending = false;
   private onFirstCharacterFrame: (() => void) | null = null;
+  private lastPixelRatio = 1;
 
   constructor(private readonly canvas: HTMLCanvasElement) {}
 
@@ -335,7 +336,8 @@ export class AppearanceRenderer {
       antialias: true,
     });
     this.renderer.setClearColor(0x000000, 0);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.lastPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.lastPixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
@@ -352,9 +354,15 @@ export class AppearanceRenderer {
     this.resize();
   }
 
-  private resize() {
+  resize() {
     if (!this.renderer || !this.camera) {
       return;
+    }
+
+    const nextPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    if (nextPixelRatio !== this.lastPixelRatio) {
+      this.lastPixelRatio = nextPixelRatio;
+      this.renderer.setPixelRatio(nextPixelRatio);
     }
 
     const width = Math.min(Math.max(this.canvas.clientWidth || window.innerWidth, 1), 960);
@@ -368,6 +376,10 @@ export class AppearanceRenderer {
     if (!this.running || !this.renderer || !this.scene || !this.camera) {
       this.animationFrameId = null;
       return;
+    }
+
+    if (Math.min(window.devicePixelRatio || 1, 2) !== this.lastPixelRatio) {
+      this.resize();
     }
 
     this.mixer?.update(Math.min(this.clock.getDelta(), 0.1));

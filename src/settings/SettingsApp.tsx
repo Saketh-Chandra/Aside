@@ -21,6 +21,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -39,6 +40,7 @@ import {
   exportDiagnosticLog,
   loadAutostartStatus,
   loadCharacterInventory,
+  loadDisplays,
   loadRecentVisitsPage,
   loadSettings,
   loadTimerSnapshot,
@@ -49,6 +51,7 @@ import {
   setAutostartEnabled,
   triggerTestAppearance,
   type AutostartStatus,
+  type DisplayInfo,
   type RecentVisit,
   type VisitCounts,
 } from "./ipc";
@@ -60,7 +63,12 @@ import { SkillSection } from "./SkillSection";
 import { AboutSection } from "./AboutSection";
 import { isMacPlatform, WindowTitlebar } from "./WindowTitlebar";
 import { StagePreview } from "./StagePreview";
-import { settingsSchema, timerSnapshotSchema, type TimerSnapshot } from "./schema";
+import {
+  settingsSchema,
+  timerSnapshotSchema,
+  type DisplayMode,
+  type TimerSnapshot,
+} from "./schema";
 import { characterInventorySchema, type CharacterInventory } from "./characters";
 import { messageOf } from "./errors";
 
@@ -107,6 +115,8 @@ const FIELD_SECTION: Record<keyof FormState, ScheduleSection | null> = {
   breakActiveMinutes: "nudges",
   awayMinutes: "advanced",
   startHidden: null,
+  displayMode: null,
+  displayKey: null,
 };
 
 type FormState = {
@@ -126,6 +136,8 @@ type FormState = {
   breakActiveMinutes: string;
   awayMinutes: string;
   startHidden: boolean;
+  displayMode: DisplayMode;
+  displayKey: string | null;
 };
 
 const emptyForm: FormState = {
@@ -145,6 +157,8 @@ const emptyForm: FormState = {
   breakActiveMinutes: "50",
   awayMinutes: "5",
   startHidden: true,
+  displayMode: "primary",
+  displayKey: null,
 };
 
 const NAV_GROUPS: {
@@ -185,6 +199,15 @@ const THEME_OPTIONS: {
   { value: "system", label: "System", icon: LaptopIcon },
   { value: "light", label: "Light", icon: Sun01Icon },
   { value: "dark", label: "Dark", icon: Moon01Icon },
+];
+
+const DISPLAY_MODE_OPTIONS: {
+  value: DisplayMode;
+  label: string;
+}[] = [
+  { value: "primary", label: "Primary" },
+  { value: "cursor", label: "Cursor" },
+  { value: "specific", label: "Specific" },
 ];
 
 const TRIGGER_KIND: Record<string, string> = {
@@ -255,6 +278,8 @@ export function SettingsApp() {
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [autostart, setAutostart] = useState<AutostartStatus | null>(null);
   const [autostartBusy, setAutostartBusy] = useState(false);
+  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+  const [displaysBusy, setDisplaysBusy] = useState(false);
   const [appVersion, setAppVersion] = useState<string>("");
 
   useEffect(() => {
@@ -283,11 +308,12 @@ export function SettingsApp() {
 
     async function load() {
       try {
-        const [settings, status, characters, startup] = await Promise.all([
+        const [settings, status, characters, startup, connectedDisplays] = await Promise.all([
           loadSettings(),
           loadTimerSnapshot(),
           loadCharacterInventory(),
           loadAutostartStatus().catch(() => null),
+          loadDisplays().catch(() => []),
         ]);
         if (cancelled) {
           return;
@@ -300,6 +326,7 @@ export function SettingsApp() {
         setSnapshot(status);
         setInventory(characters);
         setAutostart(startup);
+        setDisplays(connectedDisplays);
       } catch (loadError) {
         if (!cancelled) {
           setError(messageOf(loadError));
@@ -576,6 +603,42 @@ export function SettingsApp() {
     setNotice(null);
   }
 
+  const refreshDisplays = useCallback(async () => {
+    setDisplaysBusy(true);
+    try {
+      setDisplays(await loadDisplays());
+    } catch (refreshError) {
+      setError(messageOf(refreshError));
+    } finally {
+      setDisplaysBusy(false);
+    }
+  }, []);
+
+  const selectedDisplayConnected = useMemo(() => {
+    if (!form.displayKey) {
+      return false;
+    }
+    return displays.some((display) => display.key === form.displayKey);
+  }, [displays, form.displayKey]);
+
+  const displayOptions = useMemo(() => {
+    const connected = displays.map((display) => ({
+      value: display.key,
+      label: display.label,
+    }));
+    if (form.displayKey && !connected.some((opt) => opt.value === form.displayKey)) {
+      return [
+        {
+          value: form.displayKey,
+          label: "Disconnected Display (saved)",
+          description: "Using Primary until it reconnects.",
+        },
+        ...connected,
+      ];
+    }
+    return connected;
+  }, [displays, form.displayKey]);
+
   const selectedCharacter = useMemo(
     () => inventory?.characters.find((character) => character.selected) ?? null,
     [inventory],
@@ -760,6 +823,77 @@ export function SettingsApp() {
                           </Button>
                         }
                       />
+                    }
+                  />
+                  <SettingsRow
+                    title="Display"
+                    description={
+                      form.displayMode === "cursor"
+                        ? "Appear on the Display containing your pointer when a Visit starts."
+                        : form.displayMode === "specific" &&
+                            form.displayKey &&
+                            !selectedDisplayConnected
+                          ? "Pinned Display is disconnected — using Primary until it reconnects."
+                          : "Choose which Display hosts the Stage."
+                    }
+                    control={
+                      <SegmentedControl
+                        ariaLabel="Display mode"
+                        value={form.displayMode}
+                        options={DISPLAY_MODE_OPTIONS}
+                        onValueChange={(nextMode) => {
+                          if (
+                            nextMode === "specific" &&
+                            !form.displayKey &&
+                            displays.length > 0
+                          ) {
+                            const next: FormState = {
+                              ...formRef.current,
+                              displayMode: nextMode,
+                              displayKey: displays[0]!.key,
+                            };
+                            formRef.current = next;
+                            setForm(next);
+                            void commitForm(next, null);
+                          } else {
+                            updateField("displayMode", nextMode, true);
+                          }
+                        }}
+                      />
+                    }
+                    extra={
+                      form.displayMode === "specific" ? (
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            <Select
+                              ariaLabel="Pinned Display"
+                              value={form.displayKey ?? ""}
+                              options={displayOptions}
+                              placeholder="Choose a Display…"
+                              disabled={displayOptions.length === 0}
+                              onValueChange={(nextKey) =>
+                                updateField("displayKey", nextKey, true)
+                              }
+                            />
+                          </div>
+                          <Button
+                            size="icon-xs"
+                            variant="outline"
+                            aria-label="Refresh connected Displays"
+                            disabled={displaysBusy}
+                            onClick={() => void refreshDisplays()}
+                          >
+                            <HugeiconsIcon
+                              icon={RefreshIcon}
+                              className={cn(
+                                "size-3.5",
+                                displaysBusy && "animate-spin",
+                              )}
+                              strokeWidth={1.8}
+                            />
+                          </Button>
+                        </div>
+                      ) : null
                     }
                   />
                 </SettingsCard>
@@ -1510,6 +1644,8 @@ function formFromSettings(settings: {
   breakActiveMinutes: number;
   awayMinutes: number;
   startHidden: boolean;
+  displayMode: DisplayMode;
+  displayKey: string | null;
 }): FormState {
   return {
     workMinutes: String(settings.workMinutes),
@@ -1528,6 +1664,8 @@ function formFromSettings(settings: {
     breakActiveMinutes: String(settings.breakActiveMinutes),
     awayMinutes: String(settings.awayMinutes),
     startHidden: settings.startHidden,
+    displayMode: settings.displayMode,
+    displayKey: settings.displayKey,
   };
 }
 
@@ -1665,6 +1803,8 @@ function validateScheduleForm(candidate: FormState) {
       breakActiveMinutes: breakActive.value!,
       awayMinutes: away.value!,
       startHidden: candidate.startHidden,
+      displayMode: candidate.displayMode,
+      displayKey: candidate.displayKey,
     },
   };
 }
