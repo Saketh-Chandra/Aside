@@ -9,9 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Planned: Windows code signing, Microsoft Store (MSIX) evaluation, and `winget` distribution.
 - Planned: custom animations and optional bundling evaluation for Fox (CC BY 4.0).
 
-## [1.0.0-beta.1], unreleased open-source beta
+## [1.0.0-beta.1]
 
-First public open-source beta, shipped as unsigned Windows NSIS and macOS builds on GitHub Releases.
+The first open-source beta will include unsigned Windows (NSIS) and macOS builds on GitHub Releases.
 
 ### Added
 - **First-run onboarding.** Standalone 5-step skippable window introducing Scout, defaults, `aside` skill setup, and startup preferences. Automatic visits wait until onboarding finishes or gets skipped. See [ADR 0022](Docs/adr/0022-first-run-onboarding.md).
@@ -19,7 +19,9 @@ First public open-source beta, shipped as unsigned Windows NSIS and macOS builds
 - **Schedules and Personal reminders.** Water and take-a-break Reminders, Away detection, Personal reminders with exact user text, Visit outcomes, and seven-day paginated Recent visits. See [ADR 0024](Docs/adr/0024-schedules-and-reminders.md) and [ADR 0025](Docs/adr/0025-personal-reminders.md).
 - **Character Packages (Format 1).** Import, Reload, Disable, Remove, select, and in-app authoring from a GLB with validation diagnostics, Play counts, Dialogue sentence lists (including `water` and `takeBreak`), and clip fallback rules. Pre-beta formats `0`–`4` were consolidated into a single Format `1` spec (`Docs/CHARACTER_PACKAGE_FORMAT.md`).
 - **Line catalog.** Aside-owned fallback sentences with add, edit, and remove in Settings.
-- **Settings shell and design language.** Frameless or overlay titlebar, 7 Settings tabs, live miniature Stage preview, 3D Character previews, `System`, `Light`, and `Dark` themes, and accessibility media overrides.
+- **Multi-monitor Stage placement.** Choose the primary display, pin a display, or follow the cursor at the start of each visit. The Stage adjusts to each display’s scale and falls back to the primary display if the pinned display disconnects. See [ADR 0026](Docs/adr/0026-multi-monitor-stage-placement.md).
+- **Live Stage preview.** Onboarding and General settings share the same live preview so you can see where the Character will appear as you adjust placement.
+- **Settings shell and design language.** Frameless or overlay titlebar, 7 Settings tabs, 3D Character previews, `System`, `Light`, and `Dark` themes, and accessibility media overrides.
 - **App logo and icon set.** Added the Cobalt Rim logo, desktop app icons, social preview, and light/dark/template tray icons replacing the default Tauri icons.
 - **GitHub CI/CD.** Checks (`bun run check`, `bun test`, `bun run build`, `cargo test`) and a draft GitHub pre-release workflow for tagged builds.
 
