@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   AlertCircleIcon,
@@ -18,9 +19,12 @@ export function PageHeader({
 }) {
   return (
     <header className="flex items-start justify-between gap-4">
-      <p className="min-w-0 text-[0.8125rem] leading-5 text-muted-foreground" aria-label={title}>
-        {description}
-      </p>
+      <div className="min-w-0">
+        <h1 className="sr-only">{title}</h1>
+        <p className="text-[0.8125rem] leading-5 text-muted-foreground">
+          {description}
+        </p>
+      </div>
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
     </header>
   );
@@ -167,6 +171,26 @@ export function SegmentedControl<T extends string>({
   ariaLabel: string;
   className?: string;
 }) {
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+
+  function moveFocusAndSelect(nextIndex: number) {
+    const count = options.length;
+    if (count === 0) {
+      return;
+    }
+    const wrapped = ((nextIndex % count) + count) % count;
+    const nextOption = options[wrapped];
+    if (!nextOption) {
+      return;
+    }
+    onValueChange(nextOption.value);
+    buttonRefs.current[wrapped]?.focus();
+  }
+
   return (
     <div
       role="radiogroup"
@@ -176,16 +200,35 @@ export function SegmentedControl<T extends string>({
         className,
       )}
     >
-      {options.map((option) => {
+      {options.map((option, index) => {
         const checked = value === option.value;
         return (
           <button
             key={option.value}
+            ref={(el) => {
+              buttonRefs.current[index] = el;
+            }}
             type="button"
             role="radio"
             aria-checked={checked}
+            tabIndex={index === activeIndex ? 0 : -1}
             data-checked={checked ? "" : undefined}
             onClick={() => onValueChange(option.value)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+                event.preventDefault();
+                moveFocusAndSelect(index + 1);
+              } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+                event.preventDefault();
+                moveFocusAndSelect(index - 1);
+              } else if (event.key === "Home") {
+                event.preventDefault();
+                moveFocusAndSelect(0);
+              } else if (event.key === "End") {
+                event.preventDefault();
+                moveFocusAndSelect(options.length - 1);
+              }
+            }}
             className={cn(
               "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[calc(var(--control-radius)-0.125rem)] px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               checked

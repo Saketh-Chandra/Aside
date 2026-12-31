@@ -12,16 +12,28 @@ export function CharacterPreview3D({
   characterId,
   displayName,
   frameless = false,
+  hideLoadingFallback = false,
+  onStatusChange,
+  onInteract,
   className,
 }: {
   characterId: string;
   displayName: string;
   frameless?: boolean;
+  hideLoadingFallback?: boolean;
+  onStatusChange?: (status: "loading" | "ready" | "fallback") => void;
+  onInteract?: () => void;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "fallback">("loading");
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+  const updateStatus = (next: "loading" | "ready" | "fallback") => {
+    setStatus(next);
+    onStatusChangeRef.current?.(next);
+  };
   const yawRef = useRef(Math.PI / 10);
   const dragRef = useRef<{ active: boolean; lastX: number }>({
     active: false,
@@ -50,7 +62,7 @@ export function CharacterPreview3D({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    setStatus("loading");
+    updateStatus("loading");
     yawRef.current = Math.PI / 10;
 
     async function boot() {
@@ -67,8 +79,8 @@ export function CharacterPreview3D({
 
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 40);
-        camera.position.set(0, 1.15, 4.9);
-        camera.lookAt(0, 1.06, 0);
+        camera.position.set(0, 1.12, 4.7);
+        camera.lookAt(0, 1.04, 0);
 
         scene.add(new THREE.HemisphereLight(0xf6f8ff, 0x5c6478, 1.9));
         const keyLight = new THREE.DirectionalLight(0xffffff, 2.35);
@@ -77,7 +89,7 @@ export function CharacterPreview3D({
         const fillLight = new THREE.DirectionalLight(0xdce6ff, 0.9);
         fillLight.position.set(-2.5, 1.8, 3.2);
         scene.add(fillLight);
-        const rimLight = new THREE.DirectionalLight(0x9cb4ff, 1.35);
+        const rimLight = new THREE.DirectionalLight(0x9cb4ff, 1.65);
         rimLight.position.set(-2.5, 2.2, -3);
         scene.add(rimLight);
 
@@ -145,7 +157,7 @@ export function CharacterPreview3D({
           mixer.update(0);
         }
 
-        setStatus("ready");
+        updateStatus("ready");
 
         const render = () => {
           if (disposed || !renderer) {
@@ -190,7 +202,7 @@ export function CharacterPreview3D({
         cleanupObserver = () => observer.disconnect();
       } catch {
         if (!disposed) {
-          setStatus("fallback");
+          updateStatus("fallback");
         }
       }
     }
@@ -220,6 +232,13 @@ export function CharacterPreview3D({
   return (
     <div
       ref={containerRef}
+      role="img"
+      tabIndex={status === "ready" ? 0 : -1}
+      aria-label={
+        status === "ready"
+          ? `Live 3D preview of ${displayName}. Drag or use left and right arrow keys to turn, Home or double-click to reset.`
+          : `Preview of ${displayName}`
+      }
       onPointerDown={(event) => {
         if (status !== "ready") {
           return;
@@ -232,6 +251,9 @@ export function CharacterPreview3D({
           return;
         }
         const deltaX = event.clientX - dragRef.current.lastX;
+        if (Math.abs(deltaX) > 2) {
+          onInteract?.();
+        }
         dragRef.current.lastX = event.clientX;
         yawRef.current += deltaX * 0.015;
       }}
@@ -241,11 +263,34 @@ export function CharacterPreview3D({
       onPointerCancel={() => {
         dragRef.current.active = false;
       }}
-      title={status === "ready" ? "Drag to rotate" : undefined}
+      onDoubleClick={() => {
+        if (status !== "ready") {
+          return;
+        }
+        yawRef.current = Math.PI / 10;
+      }}
+      onKeyDown={(event) => {
+        if (status !== "ready") {
+          return;
+        }
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          onInteract?.();
+          yawRef.current -= 0.22;
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          onInteract?.();
+          yawRef.current += 0.22;
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          yawRef.current = Math.PI / 10;
+        }
+      }}
+      title={status === "ready" ? "Drag or press arrow keys to turn" : undefined}
       className={cn(
-        "group relative flex h-36 w-32 shrink-0 items-center justify-center overflow-hidden select-none",
+        "group relative flex h-36 w-32 shrink-0 items-center justify-center overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         frameless
-          ? "bg-transparent"
+          ? "rounded-[var(--control-radius)] bg-transparent"
           : "aside-dither-glow rounded-[var(--radius)] border border-border/70 bg-muted/40 dark:bg-white/[0.045]",
         status === "ready" ? "cursor-grab active:cursor-grabbing" : "",
         className,
@@ -253,11 +298,11 @@ export function CharacterPreview3D({
     >
       <canvas
         ref={canvasRef}
+        aria-hidden="true"
         className={cn(
           "relative z-10 size-full transition-opacity duration-150",
           status === "ready" ? "opacity-100" : "opacity-0",
         )}
-        aria-label={`Live 3D preview of ${displayName}`}
       />
       {status === "ready" && !frameless ? (
         <span
@@ -267,7 +312,7 @@ export function CharacterPreview3D({
           Drag to turn
         </span>
       ) : null}
-      {status !== "ready" ? (
+      {status === "fallback" || (!hideLoadingFallback && status !== "ready") ? (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
           <DitherAvatar id={characterId} name={displayName} size="lg" />
         </div>

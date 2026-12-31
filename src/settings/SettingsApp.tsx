@@ -172,7 +172,7 @@ const NAV_GROUPS: {
     ],
   },
   {
-    label: "Companion",
+    label: "Cast",
     items: [
       { id: "characters", label: "Characters", icon: UserIcon },
       { id: "catalog", label: "Line catalog", icon: Message01Icon },
@@ -206,7 +206,7 @@ const DISPLAY_MODE_OPTIONS: {
   label: string;
 }[] = [
   { value: "primary", label: "Primary" },
-  { value: "cursor", label: "Cursor" },
+  { value: "cursor", label: "Follow cursor" },
   { value: "specific", label: "Specific" },
 ];
 
@@ -276,6 +276,11 @@ export function SettingsApp() {
     Partial<Record<ScheduleErrorField, string>>
   >({});
   const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const [stageFeedback, setStageFeedback] = useState<{
+    tone: "info" | "error";
+    text: string;
+  } | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
   const [autostart, setAutostart] = useState<AutostartStatus | null>(null);
   const [autostartBusy, setAutostartBusy] = useState(false);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
@@ -584,14 +589,31 @@ export function SettingsApp() {
   }
 
   async function onMakeAppearance() {
+    if (appearanceBusy) {
+      return;
+    }
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
     setAppearanceBusy(true);
     setError(null);
     setNotice(null);
+    setStageFeedback(null);
     try {
       await triggerTestAppearance();
-      setNotice("Your Character is stepping onto the Stage.");
+      setStageFeedback({
+        tone: "info",
+        text: `Asked ${selectedCharacter?.displayName ?? "Scout"} to step onto the Stage.`,
+      });
+      feedbackTimerRef.current = window.setTimeout(() => {
+        setStageFeedback(null);
+      }, 3200);
     } catch (triggerError) {
-      setError(messageOf(triggerError));
+      setStageFeedback({
+        tone: "error",
+        text: messageOf(triggerError),
+      });
     } finally {
       window.setTimeout(() => setAppearanceBusy(false), 600);
     }
@@ -614,12 +636,37 @@ export function SettingsApp() {
     }
   }, []);
 
-  const selectedDisplayConnected = useMemo(() => {
-    if (!form.displayKey) {
-      return false;
+  const primaryDisplay = useMemo(
+    () => displays.find((display) => display.isPrimary) ?? displays[0] ?? null,
+    [displays],
+  );
+
+  const selectedDisplay = useMemo(
+    () =>
+      form.displayKey
+        ? (displays.find((display) => display.key === form.displayKey) ?? null)
+        : null,
+    [displays, form.displayKey],
+  );
+
+  const displayDescription = useMemo(() => {
+    if (form.displayMode === "cursor") {
+      return "Uses the screen under your cursor when your Character appears.";
     }
-    return displays.some((display) => display.key === form.displayKey);
-  }, [displays, form.displayKey]);
+    if (form.displayMode === "specific") {
+      if (form.displayKey && !selectedDisplay) {
+        return primaryDisplay
+          ? `Pinned display disconnected — using ${primaryDisplay.label}.`
+          : "Pinned display disconnected — using Primary until it reconnects.";
+      }
+      return selectedDisplay
+        ? `Pinned to ${selectedDisplay.label}.`
+        : "Always uses the selected screen.";
+    }
+    return primaryDisplay
+      ? `Currently: ${primaryDisplay.label}.`
+      : "Uses your main screen.";
+  }, [form.displayKey, form.displayMode, primaryDisplay, selectedDisplay]);
 
   const displayOptions = useMemo(() => {
     const connected = displays.map((display) => ({
@@ -696,7 +743,7 @@ export function SettingsApp() {
   const mac = isMacPlatform();
 
   return (
-    <main className="flex h-full border border-border bg-background text-foreground">
+    <div className="flex h-full border border-border bg-background text-foreground">
       <nav
         aria-label="Settings sections"
         className="flex w-[var(--sidebar-width)] shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
@@ -763,7 +810,7 @@ export function SettingsApp() {
           ))}
         </div>
 
-        <div className="flex items-center px-5 py-3 text-[0.6875rem] text-muted-foreground/75">
+        <div className="flex items-center px-5 py-3 text-[0.6875rem] text-muted-foreground">
           {appVersion ? (
             <button
               type="button"
@@ -780,62 +827,45 @@ export function SettingsApp() {
       <div className="flex min-w-0 flex-1 flex-col bg-background">
         <WindowTitlebar title={activeNavLabel} />
 
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-3xl space-y-4 px-8 pt-4 pb-10">
+        <main className="min-h-0 flex-1 overflow-auto">
+          <div className="mx-auto w-full max-w-3xl space-y-3 px-8 pt-2.5 pb-8">
             {page === "general" ? (
               <>
                 <PageHeader
                   title="General"
-                  description="Choose how Aside looks, preview the Stage, and manage startup."
+                  description="Choose which screen hosts the Stage and manage preferences."
                 />
 
-                <SettingsCard title="Appearance">
-                  <SettingsRow
-                    title="Theme"
-                    description="Follow your computer's appearance, or lock Light or Dark."
-                    control={
-                      <SegmentedControl
-                        ariaLabel="Theme"
-                        value={theme}
-                        options={THEME_OPTIONS}
-                        onValueChange={setTheme}
-                      />
-                    }
-                    extra={
-                      <StagePreview
-                        characterId={selectedCharacter?.id}
-                        characterName={selectedCharacter?.displayName}
-                        characterVersion={selectedCharacter?.version}
-                        characterSource={selectedCharacter?.source}
-                        action={
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={appearanceBusy}
-                            onClick={() => void onMakeAppearance()}
-                          >
-                            <HugeiconsIcon
-                              icon={PlayIcon}
-                              className="size-3"
-                              strokeWidth={2}
-                            />
-                            Make an appearance
-                          </Button>
-                        }
-                      />
+                <SettingsCard title="Stage">
+                  <StagePreview
+                    embedded
+                    live
+                    characterId={selectedCharacter?.id ?? "scout"}
+                    characterName={selectedCharacter?.displayName}
+                    characterVersion={selectedCharacter?.version}
+                    characterSource={selectedCharacter?.source}
+                    feedback={stageFeedback}
+                    action={
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={appearanceBusy}
+                        title="Triggers a real Visit on your desktop"
+                        className="bg-card/85 backdrop-blur-sm hover:bg-card dark:bg-card/80 dark:hover:bg-card"
+                        onClick={() => void onMakeAppearance()}
+                      >
+                        <HugeiconsIcon
+                          icon={PlayIcon}
+                          className="size-3.5"
+                          strokeWidth={1.8}
+                        />
+                        {appearanceBusy ? "Appearing…" : "Make an appearance"}
+                      </Button>
                     }
                   />
                   <SettingsRow
                     title="Display"
-                    description={
-                      form.displayMode === "cursor"
-                        ? "Appear on the Display containing your pointer when a Visit starts."
-                        : form.displayMode === "specific" &&
-                            form.displayKey &&
-                            !selectedDisplayConnected
-                          ? "Pinned Display is disconnected — using Primary until it reconnects."
-                          : "Choose which Display hosts the Stage."
-                    }
+                    description={displayDescription}
                     control={
                       <SegmentedControl
                         ariaLabel="Display mode"
@@ -898,10 +928,22 @@ export function SettingsApp() {
                   />
                 </SettingsCard>
 
-                <SettingsCard title="Startup">
+                <SettingsCard title="Preferences">
+                  <SettingsRow
+                    title="Theme"
+                    description="Follow your computer's theme, or lock Light or Dark."
+                    control={
+                      <SegmentedControl
+                        ariaLabel="Theme"
+                        value={theme}
+                        options={THEME_OPTIONS}
+                        onValueChange={setTheme}
+                      />
+                    }
+                  />
                   <SettingsRow
                     title="Start hidden"
-                    description="Launch quietly into the system tray on startup without opening Settings."
+                    description="Launch quietly into the system tray without opening Settings."
                     control={
                       <Switch
                         aria-label="Start hidden"
@@ -1524,9 +1566,9 @@ export function SettingsApp() {
             {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
             {notice ? <InlineAlert tone="notice">{notice}</InlineAlert> : null}
           </div>
-        </div>
+        </main>
       </div>
-    </main>
+    </div>
   );
 }
 

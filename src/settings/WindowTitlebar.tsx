@@ -21,12 +21,14 @@ export function WindowTitlebar({
   section = "Settings",
   leading,
   showMaximize = true,
+  inset = "default",
   onClose: customOnClose,
 }: {
   title: string;
   section?: string;
   leading?: ReactNode;
   showMaximize?: boolean;
+  inset?: "default" | "compact";
   onClose?: () => void;
 }) {
   const mac = isMacPlatform();
@@ -112,7 +114,13 @@ export function WindowTitlebar({
       data-tauri-drag-region
       className={cn(
         "flex h-[var(--titlebar-height)] shrink-0 items-center justify-between bg-background select-none",
-        mac ? "px-6" : "pl-6 pr-0",
+        inset === "compact"
+          ? mac
+            ? "px-6"
+            : "pl-6 pr-0"
+          : mac
+            ? "px-8"
+            : "pl-8 pr-0",
       )}
     >
       <div
