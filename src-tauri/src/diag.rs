@@ -23,7 +23,7 @@ pub fn about_link_url(kind: &str, version: &str) -> Result<String, String> {
         "repository" => Ok(REPO_URL.into()),
         "issues" => Ok(format!("{REPO_URL}/issues/new/choose")),
         "security" => Ok(format!("{REPO_URL}/security/advisories/new")),
-        "license" => Ok(format!("{REPO_URL}/blob/dev/LICENSE")),
+        "license" => Ok(format!("{REPO_URL}/blob/main/LICENSE")),
         "release_notes" => Ok(release_notes_url(version)),
         _ => Err(format!("Unknown About link \"{kind}\".")),
     }
@@ -143,7 +143,7 @@ mod tests {
         );
         assert_eq!(
             about_link_url("license", "1.0.0-beta.1").unwrap(),
-            "https://github.com/Saketh-Chandra/Aside/blob/dev/LICENSE"
+            "https://github.com/Saketh-Chandra/Aside/blob/main/LICENSE"
         );
         assert_eq!(
             about_link_url("release_notes", "1.0.0-beta.1").unwrap(),

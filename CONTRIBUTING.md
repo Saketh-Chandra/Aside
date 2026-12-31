@@ -44,6 +44,6 @@ When touching window chrome, the transparent overlay, startup behavior, or insta
 
 ## Pull requests
 
-- Branch off `dev` (or the default branch) with a descriptive name (`feat/...`, `fix/...`, `docs/...`, `chore/...`).
+- Branch off `dev` with a descriptive name (`feat/...`, `fix/...`, `docs/...`, `chore/...`) and open pull requests against `dev`. Releases promote `dev` into `main`.
 - Keep changes focused and describe any behavior or schema change in your PR description.
 - Use [GitHub Issues](https://github.com/Saketh-Chandra/Aside/issues) to discuss larger changes, such as new Manifest Formats, CLI contracts, or OS-level packaging changes, before writing a lot of code.
