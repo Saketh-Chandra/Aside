@@ -29,7 +29,12 @@ export function useAppearanceRuntime(
   const lastLineRef = useRef<Partial<Record<LineCatalogKey, string>>>({});
 
   useEffect(() => {
+    const onResize = () => {
+      rendererRef.current?.resize();
+    };
+    window.addEventListener("resize", onResize);
     return () => {
+      window.removeEventListener("resize", onResize);
       abortRef.current?.abort();
       rendererRef.current?.dispose();
       rendererRef.current = null;

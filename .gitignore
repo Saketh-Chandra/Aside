@@ -49,3 +49,10 @@ blender/local/
 
 # Local Cursor agent config and cloud VM scripts
 .cursor/
+
+# Local README previews and superseded demo exports
+/README.just-one-more-line.md
+/README.step-aside.md
+/Docs/media/aside-just-one-more-line.gif
+/Docs/media/aside-just-one-more-line.mp4
+/Docs/media/aside-tea.gif

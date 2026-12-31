@@ -40,7 +40,6 @@ import { settingsSchema, type Settings } from "@/settings/schema";
 import { CliSetupSection } from "@/settings/CliSetupSection";
 import { SkillSection } from "@/settings/SkillSection";
 import { CharacterAvatar } from "@/settings/CharacterAvatar";
-import { CharacterPreview3D } from "@/settings/CharacterPreview3D";
 import { StagePreview } from "@/settings/StagePreview";
 import { isMacPlatform, WindowTitlebar } from "@/settings/WindowTitlebar";
 import { messageOf } from "@/settings/errors";
@@ -113,6 +112,12 @@ export function OnboardingApp() {
   const [inventory, setInventory] = useState<CharacterInventory | null>(null);
   const [autostart, setAutostart] = useState<AutostartStatus | null>(null);
   const [autostartBusy, setAutostartBusy] = useState(false);
+  const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const [stageFeedback, setStageFeedback] = useState<{
+    tone: "info" | "error";
+    text: string;
+  } | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
   const [selectingId, setSelectingId] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -285,6 +290,8 @@ export function OnboardingApp() {
           breakActiveMinutes: current.breakActiveMinutes,
           awayMinutes: current.awayMinutes,
           startHidden: nextStartHidden,
+          displayMode: current.displayMode,
+          displayKey: current.displayKey,
         });
         settingsRef.current = saved;
         setSettings(saved);
@@ -311,14 +318,32 @@ export function OnboardingApp() {
   );
 
   async function onTestAppearance() {
+    if (appearanceBusy) {
+      return;
+    }
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setAppearanceBusy(true);
     setError(null);
+    setStageFeedback(null);
     try {
       await triggerTestAppearance();
-      setNotice(
-        `${selectedCharacter?.displayName ?? "Scout"} is stepping onto your screen.`,
-      );
+      setStageFeedback({
+        tone: "info",
+        text: `Asked ${selectedCharacter?.displayName ?? "Scout"} to step onto the Stage.`,
+      });
+      feedbackTimerRef.current = window.setTimeout(() => {
+        setStageFeedback(null);
+      }, 3200);
     } catch (triggerError) {
-      setError(messageOf(triggerError));
+      setStageFeedback({
+        tone: "error",
+        text: messageOf(triggerError),
+      });
+    } finally {
+      window.setTimeout(() => setAppearanceBusy(false), 600);
     }
   }
 
@@ -393,6 +418,7 @@ export function OnboardingApp() {
       <WindowTitlebar
         section="Aside"
         title="Getting started"
+        inset="compact"
         leading={
           <img
             src={asideLogo}
@@ -451,6 +477,7 @@ export function OnboardingApp() {
           <Button
             size="xs"
             variant="ghost"
+            className="text-muted-foreground hover:text-foreground"
             disabled={finishing}
             onClick={() => void onFinish(false)}
           >
@@ -469,45 +496,27 @@ export function OnboardingApp() {
                   Meet {companionName}
                 </h1>
                 <p className="text-[0.875rem] leading-5 text-muted-foreground">
-                  Aside brings a quiet companion onto your screen between stretches of
-                  work. Everything stays on this computer and no account is required.
+                  {companionName} drops by to remind you to stretch, drink water, and
+                  take breaks. Everything stays on this computer and no account is
+                  required.
                 </p>
               </div>
 
-              <div className="aside-dither-glow relative flex min-h-[14.75rem] flex-col items-center justify-between gap-3 rounded-[var(--radius)] border border-border bg-card p-4">
-                <div className="relative z-10 flex w-full items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-muted-foreground">
-                    <span aria-hidden="true" className="size-1.5 rounded-full bg-brand" />
-                    Live preview
-                  </span>
-                  <span className="text-[0.6875rem] text-muted-foreground/65">
-                    Drag to turn
-                  </span>
-                </div>
-
-                <div className="relative z-10 flex w-full flex-col items-center gap-3 sm:flex-row sm:justify-center sm:gap-5">
-                  <CharacterPreview3D
-                    characterId={selectedCharacter?.id ?? "scout"}
-                    displayName={companionName}
-                    frameless
-                    className="h-[11.25rem] w-[11.25rem] shrink-0"
-                  />
-                  <div className="aside-glass flex max-w-[17.5rem] items-start gap-2 rounded-2xl border px-4 py-3 text-[0.8125rem] leading-5 font-medium text-foreground shadow-lg">
-                    <span
-                      aria-hidden="true"
-                      className="mt-[0.4375rem] size-1.5 shrink-0 rounded-full bg-brand"
-                    />
-                    <span>
-                      Hi. I will stay out of the way while you focus, then drop by when it
-                      is time to pause.
-                    </span>
-                  </div>
-                </div>
-
-                <div className="relative z-10 flex items-center gap-2">
+              <StagePreview
+                layout="split"
+                live
+                characterId={selectedCharacter?.id ?? "scout"}
+                characterName={companionName}
+                characterVersion={selectedCharacter?.version}
+                characterSource={selectedCharacter?.source}
+                sampleLine="Hi! I’ll stay out of the way while you focus and drop by when it’s time to take a break."
+                feedback={stageFeedback}
+                action={
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={appearanceBusy}
+                    title="Triggers a real Visit on your desktop"
                     className="bg-card/85 backdrop-blur-sm hover:bg-card dark:bg-card/80 dark:hover:bg-card"
                     onClick={() => void onTestAppearance()}
                   >
@@ -516,10 +525,10 @@ export function OnboardingApp() {
                       className="size-3.5"
                       strokeWidth={1.8}
                     />
-                    Make an appearance
+                    {appearanceBusy ? "Appearing…" : "Make an appearance"}
                   </Button>
-                </div>
-              </div>
+                }
+              />
 
               <p className="text-xs leading-5 text-muted-foreground">
                 Automatic visits wait until you finish or skip setup. You can close this
@@ -784,7 +793,7 @@ export function OnboardingApp() {
               <SettingsCard>
                 <SettingsRow
                   title="Start hidden"
-                  description="Launch quietly into the system tray on startup without opening Settings."
+                  description="Launch quietly into the system tray without opening Settings."
                   control={
                     <Switch
                       aria-label="Start hidden"
@@ -840,7 +849,8 @@ export function OnboardingApp() {
               </div>
 
               <StagePreview
-                characterId={selectedCharacter?.id}
+                live
+                characterId={selectedCharacter?.id ?? "scout"}
                 characterName={companionName}
                 characterVersion={selectedCharacter?.version}
                 characterSource={selectedCharacter?.source}

@@ -5,6 +5,7 @@ import {
   readCachedThumbnail,
   requestCharacterThumbnail,
   thumbnailCacheKey,
+  type ThumbnailVariant,
 } from "./characterThumbnails";
 
 export function CharacterAvatar({
@@ -13,6 +14,7 @@ export function CharacterAvatar({
   version,
   source,
   size = "md",
+  variant = "portrait",
   frameless = false,
   className,
 }: {
@@ -21,10 +23,11 @@ export function CharacterAvatar({
   version?: string | null;
   source: string;
   size?: "sm" | "md";
+  variant?: ThumbnailVariant;
   frameless?: boolean;
   className?: string;
 }) {
-  const key = thumbnailCacheKey(id, version, source);
+  const key = thumbnailCacheKey(id, version, source, variant);
   const [src, setSrc] = useState<string | null>(() => readCachedThumbnail(key));
 
   useEffect(() => {
@@ -34,10 +37,16 @@ export function CharacterAvatar({
       return;
     }
     setSrc(null);
-    return requestCharacterThumbnail(id, version, source, (url) => {
-      setSrc(url);
-    });
-  }, [id, version, source, key]);
+    return requestCharacterThumbnail(
+      id,
+      version,
+      source,
+      (url) => {
+        setSrc(url);
+      },
+      variant,
+    );
+  }, [id, version, source, variant, key]);
 
   const boxClass = size === "sm" ? "size-8" : "size-10";
 

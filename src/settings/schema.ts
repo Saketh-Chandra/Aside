@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const displayModeSchema = z.enum(["primary", "cursor", "specific"]);
+export type DisplayMode = z.infer<typeof displayModeSchema>;
+
 export const settingsInputSchema = z.object({
   workMinutes: z.number().int().min(1).max(180),
   breakMinutes: z.number().int().min(1).max(180),
@@ -17,6 +20,8 @@ export const settingsInputSchema = z.object({
   breakActiveMinutes: z.number().int().min(1).max(180),
   awayMinutes: z.number().int().min(1).max(180),
   startHidden: z.boolean().optional().default(true),
+  displayMode: displayModeSchema.optional().default("primary"),
+  displayKey: z.string().nullable().optional().default(null),
 });
 
 export const settingsSchema = settingsInputSchema.extend({
@@ -26,6 +31,7 @@ export const settingsSchema = settingsInputSchema.extend({
     z.literal(3),
     z.literal(4),
     z.literal(5),
+    z.literal(6),
   ]),
   onboardingCompletedAt: z.string().nullable().optional().default(null),
   onboardingVersion: z.number().int().min(0).optional().default(0),

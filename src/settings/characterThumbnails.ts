@@ -4,16 +4,22 @@ import { abortSignalForLoad, loadPackage } from "../character/loadPackage";
 import { hideAppearanceProps } from "../three/prepareCharacter";
 
 const CACHE_PREFIX = "aside.thumb.v2:";
+const FULL_CACHE_PREFIX = "aside.thumb.full.v1:";
 const FAILED_SENTINEL = "__failed__";
 const THUMB_SIZE = 112;
+const FULL_THUMB_SIZE = 224;
 const TARGET_HEIGHT = 2.0;
+
+export type ThumbnailVariant = "portrait" | "full";
 
 export function thumbnailCacheKey(
   id: string,
   version: string | null | undefined,
   source: string,
+  variant: ThumbnailVariant = "portrait",
 ): string {
-  return `${CACHE_PREFIX}${id}:${version ?? "0"}:${source}`;
+  const prefix = variant === "full" ? FULL_CACHE_PREFIX : CACHE_PREFIX;
+  return `${prefix}${id}:${version ?? "0"}:${source}`;
 }
 
 export function readCachedThumbnail(key: string): string | null {
@@ -45,12 +51,12 @@ function writeCachedThumbnail(key: string, value: string): void {
 }
 
 export function invalidateCharacterThumbnail(id: string): void {
-  const matchPrefix = `${CACHE_PREFIX}${id}:`;
+  const prefixes = [`${CACHE_PREFIX}${id}:`, `${FULL_CACHE_PREFIX}${id}:`];
   try {
     const toRemove: string[] = [];
     for (let i = 0; i < window.localStorage.length; i += 1) {
       const key = window.localStorage.key(i);
-      if (key && key.startsWith(matchPrefix)) {
+      if (key && prefixes.some((prefix) => key.startsWith(prefix))) {
         toRemove.push(key);
       }
     }
@@ -65,6 +71,7 @@ export function invalidateCharacterThumbnail(id: string): void {
 type QueueJob = {
   id: string;
   key: string;
+  variant: ThumbnailVariant;
   listeners: Set<(url: string | null) => void>;
 };
 
@@ -93,8 +100,9 @@ export function requestCharacterThumbnail(
   version: string | null | undefined,
   source: string,
   onReady: (url: string | null) => void,
+  variant: ThumbnailVariant = "portrait",
 ): () => void {
-  const key = thumbnailCacheKey(id, version, source);
+  const key = thumbnailCacheKey(id, version, source, variant);
   const cached = readCachedThumbnail(key);
   if (cached) {
     onReady(cached);
@@ -107,7 +115,7 @@ export function requestCharacterThumbnail(
 
   let job = jobs.get(key);
   if (!job) {
-    job = { id, key, listeners: new Set() };
+    job = { id, key, variant, listeners: new Set() };
     jobs.set(key, job);
   }
   job.listeners.add(onReady);
@@ -182,6 +190,12 @@ async function drainQueue(): Promise<void> {
 
       let result: string | null = null;
       try {
+        const size = job.variant === "full" ? FULL_THUMB_SIZE : THUMB_SIZE;
+        if (canvas.width !== size || canvas.height !== size) {
+          canvas.width = size;
+          canvas.height = size;
+          renderer.setSize(size, size, false);
+        }
         result = await renderSingleThumbnail(
           renderer,
           scene,
@@ -189,6 +203,7 @@ async function drainQueue(): Promise<void> {
           loader,
           canvas,
           job.id,
+          job.variant,
         );
         if (result) {
           writeCachedThumbnail(key, result);
@@ -239,6 +254,7 @@ async function renderSingleThumbnail(
   loader: GLTFLoader,
   canvas: HTMLCanvasElement,
   characterId: string,
+  variant: ThumbnailVariant,
 ): Promise<string | null> {
   const abort = new AbortController();
   const manifest = await loadPackage(characterId, abort.signal);
@@ -301,16 +317,30 @@ async function renderSingleThumbnail(
       mixer.update(0);
     }
 
-    // Re-measure after pose for accurate head + chest portrait framing.
+    // Re-measure after pose so portrait and full-body snapshots frame cleanly.
     model.updateMatrixWorld(true);
     const posedBounds = new THREE.Box3().setFromObject(model);
     const posedSize = posedBounds.getSize(new THREE.Vector3());
-    const focusHeight = posedBounds.min.y + posedSize.y * 0.63;
-    const span = Math.max(posedSize.y * 0.62, posedSize.x * 0.85, size.z * 0.7, 0.9);
-    const distance = (span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))) * 1.18;
-
-    camera.position.set(0, focusHeight + posedSize.y * 0.04, distance);
-    camera.lookAt(0, focusHeight, 0);
+    const posedCenter = posedBounds.getCenter(new THREE.Vector3());
+    if (variant === "full") {
+      const focusHeight = posedBounds.min.y + posedSize.y * 0.5;
+      const span = Math.max(posedSize.y * 1.08, posedSize.x * 1.08, posedSize.z * 0.9, 1.0);
+      const distance =
+        (span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))) * 1.06;
+      camera.position.set(
+        posedCenter.x,
+        focusHeight + posedSize.y * 0.05,
+        posedCenter.z + distance,
+      );
+      camera.lookAt(posedCenter.x, focusHeight, posedCenter.z);
+    } else {
+      const focusHeight = posedBounds.min.y + posedSize.y * 0.63;
+      const span = Math.max(posedSize.y * 0.62, posedSize.x * 0.85, size.z * 0.7, 0.9);
+      const distance =
+        (span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))) * 1.18;
+      camera.position.set(0, focusHeight + posedSize.y * 0.04, distance);
+      camera.lookAt(0, focusHeight, 0);
+    }
 
     // Single frame only; zero animation loop.
     renderer.render(scene, camera);

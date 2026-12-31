@@ -345,6 +345,15 @@ development builds.
 
 ## 13. Multi-monitor requirements
 
+**Multi-monitor Stage placement (settled — see [ADR 0026](../adr/0026-multi-monitor-stage-placement.md)).**
+Aside defaults to the primary Display and supports **Primary**, **Follow cursor**,
+and a pinned **Specific display** (temporarily falling back to primary on
+disconnect while keeping the pin saved).
+
+Verify that Scout and the dialogue bubble fit inside the target work area
+after the DPI change, including on the first Appearance. Test a negative
+horizontal origin and a vertical offset.
+
 Treat multiple displays as a first-class requirement.
 
 The system needs to know:
@@ -356,8 +365,11 @@ The system needs to know:
 -   primary monitor
 -   orientation where relevant
 
-Scene placement should operate in logical desktop coordinates and
-account for OS scaling.
+Scene placement operates in **physical virtual-desktop coordinates**
+(`work_area()` + `PhysicalPosition`) and sizes the overlay using the
+**target** Display's `scale_factor()` rather than the source window's
+`outer_size()`, because Tauri 2.11 / `tao` 0.35 converts logical positions
+using the source window's scale factor.
 
 Do not assume: - `(0,0)` is always the visible top-left of the user's
 primary monitor - all monitors have the same scale - all monitors are

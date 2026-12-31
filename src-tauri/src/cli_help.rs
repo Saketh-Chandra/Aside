@@ -123,6 +123,11 @@ const GROUPS: &[Group] = &[
                 about: "Show or change settings",
             },
             Entry {
+                verb: "displays",
+                args: "",
+                about: "List connected Displays",
+            },
+            Entry {
                 verb: "catalog",
                 args: "list|add|edit|remove",
                 about: "List or change Line catalog sentences",
@@ -193,15 +198,33 @@ const SETTING_KEYS: Options = &[
     ("break-enabled", "true or false"),
     ("break-active-minutes", "Active minutes before a take-a-break Reminder"),
     ("away-minutes", "Minutes without input before Away"),
+    ("display-mode", "primary, cursor, or specific"),
+    ("display", "Pinned Display index or key (sets display-mode to specific)"),
 ];
 
 const PAGES: &[Page] = &[
     Page {
         verb: "appearance",
-        usage: &["aside appearance"],
+        usage: &["aside appearance [--display <index|key>]"],
         about: "Ask the Selected Character for a visit now. This is the tray's Make an appearance. Exits 1 when the visit is missed or Snooze blocks it.",
-        sections: &[],
+        sections: &[(
+            "Flags",
+            &[(
+                "--display <index|key>",
+                "Show this one Appearance on a specific connected Display",
+            )],
+        )],
         examples: &[],
+    },
+    Page {
+        verb: "displays",
+        usage: &["aside displays"],
+        about: "List connected Displays with 1-based index, resolution, scale factor, and composite key.",
+        sections: &[],
+        examples: &[
+            ("List Displays as JSON", &["aside displays --json"]),
+            ("Pin Display 2", &["aside settings set display 2"]),
+        ],
     },
     Page {
         verb: "send-away",

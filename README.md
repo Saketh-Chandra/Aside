@@ -11,16 +11,14 @@
     <a href="CONTRIBUTING.md">Contributing</a>
   </p>
   <br />
-  <img src="Docs/media/social-preview.png" alt="Scout, Aside's built-in 3D character" width="820" />
+  <img src="Docs/media/aside-step-aside.gif" alt="At 9 AM a developer opens Aside and adjusts water and break intervals. Scout visits during coding to suggest a sip of water. Typing resumes until Scout suggests a break. The developer finishes one line, saves, and pauses. The Aside logo returns with “Step aside. Take a moment.”" width="820" />
+  <p>Time condensed. Scout’s visits were recorded with shorter intervals.</p>
+  <p><a href="Docs/media/aside-step-aside.mp4?raw=true">Watch Step aside (silent MP4)</a> · <a href="Docs/media/aside-tea.mp4?raw=true">Personal reminder walkthrough (tea)</a></p>
 </div>
-
-<!-- Demo GIF placeholder. Once Docs/media/appearance-hero.gif is recorded, replace social-preview.png above (or place below it):
-![Scout making an Appearance over the desktop](Docs/media/appearance-hero.gif)
--->
 
 <br />
 
-I built Aside because passive reminders blur into the background when you are deep in work. It sits at ~12.5 MB while idle, stores everything locally, and accepts your own `.glb` characters or commands from AI coding agents.
+I built Aside because passive reminders blur into the background when you are deep in work. It stores everything locally and accepts your own `.glb` characters or commands from AI coding agents.
 
 Currently in `v1.0.0-beta.1` for Windows and macOS. Installers on [GitHub Releases](https://github.com/Saketh-Chandra/Aside/releases) are unsigned for now; code signing and Microsoft Store distribution are planned next.
 
@@ -29,18 +27,18 @@ Currently in `v1.0.0-beta.1` for Windows and macOS. Installers on [GitHub Releas
 - **Away detection without keylogging.** Aside reads only OS idle time (`GetLastInputInfo` on Windows, `CGEventSourceSecondsSinceLastEventType` on macOS). Water reminders wait while you are away and merge duplicates into one visit when you return. Take-a-break counts active computer time only and resets if you already stepped away long enough for a real break.
 - **No backlog ambushes.** Random visits and break nudges skip missed slots instead of dumping a queue on your screen after sleep. When cues collide, Personal reminders outrank take-a-break, and take-a-break outranks water. Recent visits keeps seven days of outcomes on disk (`Presented`, `Missed`, `Dropped`, `Merged`, `Silenced`, `Replaced`) so you can see why something did or did not appear.
 - **Two-beat Personal reminders.** Your character opens with a short lead-in like "A note you asked me to bring:", then prints your exact words verbatim. Times follow local wall-clock time across DST changes, late notes show when they were due, and you can tell a note to wait until a Work interval ends.
-- **Tiny idle footprint, click-through overlay.** A hidden WebView overlay burns around 335 to 370 MB of RAM. Aside destroys its overlay window whenever idle and warms it up 2 seconds before a cue fires, dropping idle usage to ~12.5 MB. The overlay ignores cursor events, so it never steals focus or eats a click.
+- **Click-through visits.** You can keep typing and clicking while Scout is on screen. Aside closes the overlay window after the visit. In [one Windows 11 test](Docs/media/idle-measurement.md), Aside averaged **31.2 MB of RAM** and **less than 0.1% CPU** during a 60-second idle sample starting five seconds after the overlay closed.
 
 ## Why "Aside"?
 
 In theatre and film, an aside is a short moment where a character turns away from the main scene, speaks to the audience, and steps back in.
 
-That is the whole app. You keep working. A character walks onto the edge of your screen, says one short line, and disappears. Aside is not a dashboard, a focus app, or a chatbot.
+That is the whole app. You keep working. A character walks onto the edge of your screen, delivers a short message, and disappears. Aside is not a dashboard, a focus app, or a chatbot.
 
-<!-- More screenshots go here. See Docs/media/README.md for the shot list.
-![Aside Settings, General tab with live Stage preview](Docs/media/settings-general.png)
-![First-run onboarding walkthrough](Docs/media/onboarding.png)
--->
+<p align="center">
+  <a href="Docs/media/settings-general.png"><img src="Docs/media/settings-general.png" width="54%" alt="Aside General settings with Scout in the live Stage preview, display placement and theme controls" /></a>
+  <a href="Docs/media/onboarding.png"><img src="Docs/media/onboarding.png" width="45%" alt="The first step of onboarding introduces Scout and offers a sample visit" /></a>
+</p>
 
 ---
 

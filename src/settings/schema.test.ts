@@ -134,5 +134,16 @@ describe("settings schema", () => {
     const v4 = settingsSchema.parse({ ...base, schemaVersion: 4 });
     expect(v4.onboardingCompletedAt).toBeNull();
     expect(v4.onboardingVersion).toBe(0);
+    expect(v4.displayMode).toBe("primary");
+    expect(v4.displayKey).toBeNull();
+
+    const v6 = settingsSchema.parse({
+      ...base,
+      schemaVersion: 6,
+      displayMode: "specific",
+      displayKey: "\\\\.\\DISPLAY2|-1920,0|1920x1080|150",
+    });
+    expect(v6.displayMode).toBe("specific");
+    expect(v6.displayKey).toBe("\\\\.\\DISPLAY2|-1920,0|1920x1080|150");
   });
 });

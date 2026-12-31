@@ -51,29 +51,59 @@ pub struct Invocation {
     pub json: bool,
     pub no_onboarding: bool,
     pub autostart: bool,
+    pub display: Option<String>,
     pub request: Result<Request, UsageError>,
 }
 
-/// `--json`, `--help`, `--version`, `--no-onboarding`, and `--autostart` count
-/// anywhere on the line, so a sentence or path cannot be one of those words.
+/// `--json`, `--help`, `--version`, `--no-onboarding`, `--autostart`, and
+/// `--display <target>` count anywhere on the line, so a sentence or path
+/// cannot collide with them.
 pub fn parse_invocation(args: &[String]) -> Invocation {
     let mut json = false;
     let mut no_onboarding = false;
     let mut autostart = false;
+    let mut display: Option<String> = None;
+    let mut display_error: Option<String> = None;
     let mut help = false;
     let mut version = false;
     let mut rest = Vec::new();
-    for arg in args {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if let Some(value) = arg.strip_prefix("--display=") {
+            if value.trim().is_empty() || value.contains(['\t', '\n', '\r']) {
+                display_error = Some("--display needs a display index or key.".into());
+            } else {
+                display = Some(value.trim().to_string());
+            }
+            continue;
+        }
         match arg.as_str() {
             "--json" => json = true,
             "--no-onboarding" => no_onboarding = true,
             "--autostart" => autostart = true,
+            "--display" => match iter.next() {
+                Some(value)
+                    if !value.trim().is_empty()
+                        && !value.starts_with("--")
+                        && !value.contains(['\t', '\n', '\r']) =>
+                {
+                    display = Some(value.trim().to_string());
+                }
+                _ => {
+                    display_error = Some("--display needs a display index or key.".into());
+                }
+            },
             "--help" | "-h" => help = true,
             "--version" => version = true,
             _ => rest.push(arg.clone()),
         }
     }
-    let request = if version {
+    let request = if let Some(message) = display_error {
+        Err(UsageError {
+            message,
+            topic: rest.first().filter(|verb| cli_help::has_page(verb)).cloned(),
+        })
+    } else if version {
         Ok(Request::Version)
     } else if help || rest.first().map(String::as_str) == Some("help") {
         let topic = if help { rest.first() } else { rest.get(1) };
@@ -87,7 +117,19 @@ pub fn parse_invocation(args: &[String]) -> Invocation {
         }
     } else {
         match parse_args(&rest) {
-            Ok(Some(command)) => Ok(Request::Run(command)),
+            Ok(Some(Command::Appearance { .. })) => Ok(Request::Run(Command::Appearance {
+                display: display.clone(),
+            })),
+            Ok(Some(command)) => {
+                if display.is_some() {
+                    Err(UsageError {
+                        message: "--display can only be used when launching Aside or with `aside appearance`.".into(),
+                        topic: rest.first().filter(|verb| cli_help::has_page(verb)).cloned(),
+                    })
+                } else {
+                    Ok(Request::Run(command))
+                }
+            }
             Ok(None) => Ok(Request::Launch),
             Err(message) => Err(UsageError {
                 message,
@@ -99,6 +141,7 @@ pub fn parse_invocation(args: &[String]) -> Invocation {
         json,
         no_onboarding,
         autostart,
+        display,
         request,
     }
 }
@@ -160,7 +203,10 @@ pub enum Harness {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    Appearance,
+    Appearance {
+        display: Option<String>,
+    },
+    Displays,
     SendAway,
     Import(PathBuf),
     Check(PathBuf),
@@ -276,7 +322,8 @@ impl Outcome {
 
 pub fn command_name(command: &Command) -> &'static str {
     match command {
-        Command::Appearance => "appearance",
+        Command::Appearance { .. } => "appearance",
+        Command::Displays => "displays",
         Command::SendAway => "send-away",
         Command::Import(_) => "import",
         Command::Check(_) => "check",
@@ -327,7 +374,8 @@ pub fn parse_args(args: &[String]) -> Result<Option<Command>, String> {
         return Ok(None);
     };
     let command = match verb.as_str() {
-        "appearance" => bare(args, Command::Appearance)?,
+        "appearance" => bare(args, Command::Appearance { display: None })?,
+        "displays" => bare(args, Command::Displays)?,
         "send-away" => bare(args, Command::SendAway)?,
         "quit" => bare(args, Command::Quit)?,
         "snooze" => bare(args, Command::Snooze)?,
@@ -428,6 +476,15 @@ pub fn decode_line(line: &str) -> Result<Command, String> {
             value: value.to_string(),
         });
     }
+    if let Some(display) = line.strip_prefix("appearance\t") {
+        let trimmed = display.trim();
+        if trimmed.is_empty() || trimmed.contains(['\t', '\n', '\r']) {
+            return Err("appearance display selector is invalid.".into());
+        }
+        return Ok(Command::Appearance {
+            display: Some(trimmed.to_string()),
+        });
+    }
     if let Some(rest) = line.strip_prefix("catalog\tedit\t") {
         let mut parts = rest.splitn(4, '\t');
         let id = parts.next().unwrap_or("");
@@ -472,7 +529,8 @@ pub fn decode_line(line: &str) -> Result<Command, String> {
         return Ok(Command::SkillInstall(parse_harness(name)?));
     }
     match line {
-        "appearance" => Ok(Command::Appearance),
+        "appearance" => Ok(Command::Appearance { display: None }),
+        "displays" => Ok(Command::Displays),
         "send-away" => Ok(Command::SendAway),
         "quit" => Ok(Command::Quit),
         "snooze" => Ok(Command::Snooze),
@@ -914,7 +972,11 @@ pub fn diagnostics_message(diagnostics: &[Diagnostic]) -> String {
 
 fn encode_body(command: &Command) -> String {
     match command {
-        Command::Appearance => "appearance".into(),
+        Command::Appearance { display: None } => "appearance".into(),
+        Command::Appearance {
+            display: Some(display),
+        } => format!("appearance\t{display}"),
+        Command::Displays => "displays".into(),
         Command::SendAway => "send-away".into(),
         Command::Quit => "quit".into(),
         Command::Snooze => "snooze".into(),
@@ -1555,7 +1617,11 @@ mod tests {
         assert_eq!(parse_args(&[]).unwrap(), None);
         assert_eq!(
             parse_args(&["appearance".into()]).unwrap(),
-            Some(Command::Appearance)
+            Some(Command::Appearance { display: None })
+        );
+        assert_eq!(
+            parse_args(&["displays".into()]).unwrap(),
+            Some(Command::Displays)
         );
         assert_eq!(
             parse_args(&["send-away".into()]).unwrap(),
@@ -1598,7 +1664,25 @@ mod tests {
             }))
         );
         assert!(parse_args(&["reminder".into(), "fire".into()]).is_err());
-        assert!(needs_app(&Command::Appearance));
+        assert!(needs_app(&Command::Appearance { display: None }));
+        assert!(needs_app(&Command::Displays));
+        let launch_override = parse_invocation(&["--display".into(), "2".into()]);
+        assert_eq!(launch_override.display.as_deref(), Some("2"));
+        assert_eq!(launch_override.request, Ok(Request::Launch));
+        let one_shot = parse_invocation(&[
+            "appearance".into(),
+            "--display=2".into(),
+        ]);
+        assert_eq!(
+            one_shot.request,
+            Ok(Request::Run(Command::Appearance {
+                display: Some("2".into()),
+            }))
+        );
+        let misplaced = parse_invocation(&["quit".into(), "--display".into(), "2".into()]);
+        assert!(misplaced.request.is_err());
+        let missing_value = parse_invocation(&["--display".into()]);
+        assert!(missing_value.request.is_err());
         assert!(!needs_app(&Command::Check(PathBuf::from("x"))));
         assert!(!needs_app(&Command::Help));
     }
@@ -1680,7 +1764,11 @@ mod tests {
     #[test]
     fn protocol_lines_round_trip() {
         let commands = [
-            Command::Appearance,
+            Command::Appearance { display: None },
+            Command::Appearance {
+                display: Some("2".into()),
+            },
+            Command::Displays,
             Command::SendAway,
             Command::Quit,
             Command::Snooze,

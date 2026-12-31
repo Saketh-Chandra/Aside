@@ -128,6 +128,10 @@ _Avoid_: history log, analytics, diagnostic log
 The desktop edge or corner an Appearance occupies.
 _Avoid_: dock, window position, screen side, overlay placement
 
+**Display**:
+A connected screen surface that can host the Stage. Aside targets the primary Display, the Display under the pointer, or a pinned Display (temporarily falling back to the primary Display while disconnected).
+_Avoid_: monitor, screen, output, secondary monitor
+
 ## Pomodoro
 
 **Pomodoro**:

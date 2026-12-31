@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 5;
+use crate::overlay::DisplayMode;
+
+pub const SETTINGS_SCHEMA_VERSION: u32 = 6;
 pub const ONBOARDING_VERSION: u32 = 1;
 pub const DEFAULT_WORK_MINUTES: u32 = 25;
 pub const DEFAULT_BREAK_MINUTES: u32 = 5;
@@ -65,6 +67,10 @@ pub struct Settings {
     #[serde(default = "default_start_hidden")]
     pub start_hidden: bool,
     #[serde(default)]
+    pub display_mode: DisplayMode,
+    #[serde(default)]
+    pub display_key: Option<String>,
+    #[serde(default)]
     pub onboarding_completed_at: Option<String>,
     #[serde(default)]
     pub onboarding_version: u32,
@@ -102,6 +108,10 @@ pub struct SettingsInput {
     pub away_minutes: u32,
     #[serde(default = "default_start_hidden")]
     pub start_hidden: bool,
+    #[serde(default)]
+    pub display_mode: DisplayMode,
+    #[serde(default)]
+    pub display_key: Option<String>,
 }
 
 fn default_random_enabled() -> bool {
@@ -164,6 +174,8 @@ impl Default for Settings {
             break_active_minutes: DEFAULT_BREAK_ACTIVE_MINUTES,
             away_minutes: DEFAULT_AWAY_MINUTES,
             start_hidden: DEFAULT_START_HIDDEN,
+            display_mode: DisplayMode::Primary,
+            display_key: None,
             onboarding_completed_at: None,
             onboarding_version: 0,
         }
@@ -205,6 +217,8 @@ impl Settings {
             break_active_minutes: self.break_active_minutes,
             away_minutes: self.away_minutes,
             start_hidden: self.start_hidden,
+            display_mode: self.display_mode,
+            display_key: self.display_key.clone(),
         };
         match key {
             "work-minutes" => input.work_minutes = parse_minutes(value, "Work")?,
@@ -233,9 +247,20 @@ impl Settings {
             }
             "away-minutes" => input.away_minutes = parse_minutes(value, "Away")?,
             "start-hidden" => input.start_hidden = parse_bool(value, "start-hidden")?,
+            "display-mode" => input.display_mode = DisplayMode::parse(value)?,
+            "display" => {
+                let trimmed = value.trim();
+                if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+                    input.display_key = None;
+                    input.display_mode = DisplayMode::Primary;
+                } else {
+                    input.display_key = Some(trimmed.to_string());
+                    input.display_mode = DisplayMode::Specific;
+                }
+            }
             _ => {
                 return Err(
-                    "Unknown setting. Use work-minutes, break-minutes, snooze-minutes, random-enabled, active-start, active-end, interval-min, interval-max, daily-cap, cooldown, water-enabled, water-minutes, break-enabled, break-active-minutes, away-minutes, or start-hidden."
+                    "Unknown setting. Use work-minutes, break-minutes, snooze-minutes, random-enabled, active-start, active-end, interval-min, interval-max, daily-cap, cooldown, water-enabled, water-minutes, break-enabled, break-active-minutes, away-minutes, start-hidden, display-mode, or display."
                         .into(),
                 );
             }
@@ -266,6 +291,10 @@ impl Settings {
         let water_minutes = validate_interval(input.water_minutes, "Water")?;
         let break_active_minutes = validate_interval(input.break_active_minutes, "Take-a-break")?;
         let away_minutes = validate_away(input.away_minutes)?;
+        let display_key = input
+            .display_key
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
         Ok(Self {
             schema_version: SETTINGS_SCHEMA_VERSION,
             work_minutes,
@@ -284,6 +313,8 @@ impl Settings {
             break_active_minutes,
             away_minutes,
             start_hidden: input.start_hidden,
+            display_mode: input.display_mode,
+            display_key,
             onboarding_completed_at: None,
             onboarding_version: 0,
         })
@@ -301,14 +332,15 @@ impl Settings {
             && self.schema_version != 2
             && self.schema_version != 3
             && self.schema_version != 4
+            && self.schema_version != 5
             && self.schema_version != SETTINGS_SCHEMA_VERSION
         {
             return Self::default();
         }
 
-        let is_legacy_schema = self.schema_version < SETTINGS_SCHEMA_VERSION;
+        let pre_onboarding_schema = self.schema_version < 5;
         let onboarding_completed_at = self.onboarding_completed_at.or_else(|| {
-            if is_legacy_schema {
+            if pre_onboarding_schema {
                 Some(chrono::Utc::now().to_rfc3339())
             } else {
                 None
@@ -341,6 +373,8 @@ impl Settings {
             break_active_minutes: self.break_active_minutes,
             away_minutes: self.away_minutes,
             start_hidden: self.start_hidden,
+            display_mode: self.display_mode,
+            display_key: self.display_key,
         })
         .unwrap_or_default();
         next.onboarding_completed_at = onboarding_completed_at;
@@ -461,6 +495,8 @@ mod tests {
             break_active_minutes: 50,
             away_minutes: 5,
             start_hidden: true,
+            display_mode: DisplayMode::Primary,
+            display_key: None,
         }
     }
 
@@ -479,6 +515,8 @@ mod tests {
         assert_eq!(settings.break_active_minutes, 50);
         assert_eq!(settings.away_minutes, 5);
         assert!(settings.start_hidden);
+        assert_eq!(settings.display_mode, DisplayMode::Primary);
+        assert_eq!(settings.display_key, None);
         assert_eq!(settings.onboarding_completed_at, None);
         assert_eq!(settings.onboarding_version, 0);
         assert!(!settings.is_onboarding_complete());
@@ -522,6 +560,9 @@ mod tests {
         let incomplete = incomplete.validated_or_default();
         assert!(!incomplete.is_onboarding_complete());
         assert_eq!(incomplete.onboarding_version, 0);
+        assert_eq!(incomplete.display_mode, DisplayMode::Primary);
+        assert_eq!(incomplete.display_key, None);
+        assert_eq!(incomplete.schema_version, SETTINGS_SCHEMA_VERSION);
 
         let complete: Settings = serde_json::from_str(
             r#"{"schemaVersion":5,"workMinutes":25,"breakMinutes":5,"snoozeMinutes":60,"onboardingCompletedAt":"2026-12-28T10:00:00Z","onboardingVersion":1}"#,
@@ -628,6 +669,20 @@ mod tests {
                 .unwrap()
                 .away_minutes,
             1
+        );
+        let pinned = Settings::default()
+            .with_field("display", "\\\\.\\DISPLAY2|-1920,0|1920x1080|150")
+            .unwrap();
+        assert_eq!(pinned.display_mode, DisplayMode::Specific);
+        assert_eq!(
+            pinned.display_key.as_deref(),
+            Some("\\\\.\\DISPLAY2|-1920,0|1920x1080|150")
+        );
+        let cursor = pinned.with_field("display-mode", "cursor").unwrap();
+        assert_eq!(cursor.display_mode, DisplayMode::Cursor);
+        assert_eq!(
+            cursor.display_key.as_deref(),
+            Some("\\\\.\\DISPLAY2|-1920,0|1920x1080|150")
         );
     }
 }

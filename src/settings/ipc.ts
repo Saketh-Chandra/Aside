@@ -21,6 +21,34 @@ export async function loadSettings(): Promise<Settings> {
   return settingsSchema.parse(await invoke("get_settings"));
 }
 
+const displayWorkAreaSchema = z.object({
+  x: z.number().int(),
+  y: z.number().int(),
+  width: z.number().int().nonnegative(),
+  height: z.number().int().nonnegative(),
+});
+
+const displayInfoSchema = z.object({
+  index: z.number().int().positive(),
+  key: z.string().min(1),
+  name: z.string().min(1),
+  label: z.string().min(1),
+  isPrimary: z.boolean(),
+  x: z.number().int(),
+  y: z.number().int(),
+  width: z.number().int().nonnegative(),
+  height: z.number().int().nonnegative(),
+  workArea: displayWorkAreaSchema,
+  scaleFactor: z.number().positive(),
+  scalePercent: z.number().int().positive(),
+});
+
+export type DisplayInfo = z.infer<typeof displayInfoSchema>;
+
+export async function loadDisplays(): Promise<DisplayInfo[]> {
+  return z.array(displayInfoSchema).parse(await invoke("get_displays"));
+}
+
 export async function saveSettings(input: SettingsInput): Promise<Settings> {
   return settingsSchema.parse(
     await invoke("save_settings", {

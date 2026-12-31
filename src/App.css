@@ -240,10 +240,10 @@ body,
   inset: 0;
   pointer-events: none;
   background-image: radial-gradient(
-    ellipse 68% 62% at 50% 108%,
-    color-mix(in oklab, var(--brand) 30%, transparent) 0%,
-    color-mix(in oklab, var(--brand) 12%, transparent) 46%,
-    transparent 80%
+    ellipse 86% 92% at 50% 106%,
+    color-mix(in oklab, var(--brand) 26%, transparent) 0%,
+    color-mix(in oklab, var(--brand) 10%, transparent) 48%,
+    transparent 82%
   );
 }
 
@@ -256,25 +256,25 @@ body,
   background-size: 6px 6px;
   background-repeat: repeat;
   -webkit-mask-image: radial-gradient(
-    ellipse 72% 68% at 50% 108%,
+    ellipse 90% 96% at 50% 108%,
     #000 0%,
-    rgba(0, 0, 0, 0.45) 42%,
-    transparent 78%
+    rgba(0, 0, 0, 0.4) 45%,
+    transparent 84%
   );
   mask-image: radial-gradient(
-    ellipse 72% 68% at 50% 108%,
+    ellipse 90% 96% at 50% 108%,
     #000 0%,
-    rgba(0, 0, 0, 0.45) 42%,
-    transparent 78%
+    rgba(0, 0, 0, 0.4) 45%,
+    transparent 84%
   );
 }
 
 .dark .aside-dither-glow::before {
   background-image: radial-gradient(
-    ellipse 72% 66% at 50% 108%,
-    color-mix(in oklab, var(--brand) 42%, transparent) 0%,
-    color-mix(in oklab, var(--brand) 18%, transparent) 44%,
-    transparent 78%
+    ellipse 88% 95% at 50% 106%,
+    color-mix(in oklab, var(--brand) 36%, transparent) 0%,
+    color-mix(in oklab, var(--brand) 15%, transparent) 48%,
+    transparent 84%
   );
 }
 

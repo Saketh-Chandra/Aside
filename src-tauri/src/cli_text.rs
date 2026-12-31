@@ -82,6 +82,8 @@ const SETTINGS: &[(&str, &str)] = &[
     ("breakEnabled", "break-enabled"),
     ("breakActiveMinutes", "break-active-minutes"),
     ("awayMinutes", "away-minutes"),
+    ("displayMode", "display-mode"),
+    ("displayKey", "display"),
 ];
 
 struct Text<'a> {
@@ -209,6 +211,7 @@ impl Text<'_> {
                 self.done("Appearances are back on.");
             }
             "disable" | "enable" | "select" => self.selection(&command),
+            "displays" => self.displays(),
             "settings" => self.settings(),
             "catalog" => self.catalog(),
             "recent-visits" => self.recent_visits(),
@@ -301,6 +304,29 @@ impl Text<'_> {
         for clip in clips {
             let line = format!("- {}", self.name(&clip));
             self.line(line);
+        }
+    }
+
+    fn displays(&mut self) {
+        self.take(&["displays"]);
+        let displays = self.list("displays").to_vec();
+        if displays.is_empty() {
+            self.done("No connected Displays found.");
+            return;
+        }
+        let title = self
+            .style
+            .bold(&format!("{}:", count(displays.len(), "Display")));
+        self.line(title);
+        for display in &displays {
+            let index = display.get("index").and_then(Value::as_u64).unwrap_or(0);
+            let label = display.get("label").and_then(Value::as_str).unwrap_or("");
+            let key = display.get("key").and_then(Value::as_str).unwrap_or("");
+            let line = format!("- {}  {label}", self.name(&index.to_string()));
+            self.line(line);
+            if !key.is_empty() {
+                self.line(format!("  {}", self.style.dim(&format!("key: {key}"))));
+            }
         }
     }
 

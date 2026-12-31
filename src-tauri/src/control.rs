@@ -168,7 +168,13 @@ fn dispatch(app: &AppHandle, command: &Command) -> Result<Job, String> {
 
 fn perform(app: &AppHandle, command: &Command) -> Result<Job, String> {
     let job = match command {
-        Command::Appearance => start_visit(app, "appearance", TRIGGER_TRAY_TEST, true)?,
+        Command::Appearance { display } => {
+            start_visit_on_display(app, "appearance", TRIGGER_TRAY_TEST, true, display.as_deref())?
+        }
+        Command::Displays => match crate::overlay::list_displays(app) {
+            Ok(displays) => Job::Ready(Outcome::ok("displays").field("displays", displays)),
+            Err(error) => Job::Ready(Outcome::fail("displays", error.to_string())),
+        },
         Command::SendAway => Job::Ready(send_away(app)),
         Command::Import(path) => Job::Ready(mutation_outcome(
             "import",
@@ -371,11 +377,22 @@ fn perform(app: &AppHandle, command: &Command) -> Result<Job, String> {
     Ok(job)
 }
 
+#[cfg(any(debug_assertions, test))]
 fn start_visit(
     app: &AppHandle,
     name: &str,
     trigger: &str,
     block_when_snoozed: bool,
+) -> Result<Job, String> {
+    start_visit_on_display(app, name, trigger, block_when_snoozed, None)
+}
+
+fn start_visit_on_display(
+    app: &AppHandle,
+    name: &str,
+    trigger: &str,
+    block_when_snoozed: bool,
+    display_override: Option<&str>,
 ) -> Result<Job, String> {
     if block_when_snoozed && crate::timer_snapshot(app).snoozed {
         crate::record_dropped_for_snooze(app, trigger);
@@ -397,10 +414,20 @@ fn start_visit(
             "An Appearance is already in progress.",
         )));
     }
+    if let Some(selector) = display_override {
+        let displays = crate::overlay::list_displays(app).map_err(|e| e.to_string())?;
+        if let Err(message) = crate::overlay::resolve_cli_display(&displays, selector) {
+            return Ok(Job::Ready(Outcome::fail(name, message)));
+        }
+    }
     let (tx, rx) = mpsc::sync_channel(1);
     crate::begin_visit_wait(app, tx);
-    if crate::start_appearance(app, trigger) {
-        return Ok(Job::Wait(rx));
+    match crate::start_appearance_on_display(app, trigger, display_override) {
+        Ok(true) => return Ok(Job::Wait(rx)),
+        Ok(false) => {}
+        Err(message) => {
+            return Ok(Job::Ready(Outcome::fail(name, message)));
+        }
     }
     let outcome = match rx.try_recv() {
         Ok(report) => visit_outcome(name, report),
@@ -494,10 +521,27 @@ fn reminder_outcome(
 }
 
 fn set_setting(app: &AppHandle, key: &str, value: &str) -> Outcome {
+    let resolved_value = if key == "display" {
+        let trimmed = value.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+            trimmed.to_string()
+        } else {
+            let displays = match crate::overlay::list_displays(app) {
+                Ok(displays) => displays,
+                Err(error) => return Outcome::fail("settings", error.to_string()),
+            };
+            match crate::overlay::resolve_cli_display(&displays, trimmed) {
+                Ok(display) => display.key.clone(),
+                Err(message) => return Outcome::fail("settings", message),
+            }
+        }
+    } else {
+        value.to_string()
+    };
     let runtime = app.state::<crate::Runtime>();
     let current = crate::lock(&runtime.settings).clone();
     drop(runtime);
-    match current.with_field(key, value) {
+    match current.with_field(key, &resolved_value) {
         Ok(settings) => {
             crate::apply_settings(app, settings.clone());
             Outcome::ok("settings")
@@ -586,6 +630,11 @@ fn console_color(_stream: Stream) -> bool {
 pub(crate) fn launch_mode() -> LaunchMode {
     let args: Vec<String> = env::args().skip(1).collect();
     launch_mode_from(&cli::parse_invocation(&args))
+}
+
+pub(crate) fn launch_display_override() -> Option<String> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    cli::parse_invocation(&args).display
 }
 
 fn launch_mode_from(invocation: &cli::Invocation) -> LaunchMode {
